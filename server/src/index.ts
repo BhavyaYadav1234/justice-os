@@ -1,10 +1,12 @@
 import Database from "better-sqlite3";
 import express from "express";
 import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { initializeSchema } from "./db/schema.js";
+import { caseRoutes } from "./routes/cases.js";
 import { loadSampleCase } from "./seed/sampleCase.js";
 
 const port = z.coerce.number().int().min(1).max(65535).parse(process.env.PORT ?? 3001);
@@ -24,9 +26,9 @@ app.get("/api/health", (_request, response) => {
   response.json({ status: "ok" });
 });
 
-app.post("/api/cases/load-sample", (_request, response) => {
-  response.json(loadSampleCase(db));
-});
+app.use("/api/cases", caseRoutes(db, join(
+  databasePath === ":memory:" ? tmpdir() : dirname(databasePath), "justice-os-uploads",
+)));
 
 app.listen(port, "127.0.0.1", (error) => {
   if (error) throw error;
