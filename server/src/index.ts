@@ -4,8 +4,8 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { seedDemo } from "./db/demo.js";
 import { initializeSchema } from "./db/schema.js";
+import { loadSampleCase } from "./seed/sampleCase.js";
 
 const port = z.coerce.number().int().min(1).max(65535).parse(process.env.PORT ?? 3001);
 const databasePath = process.env.DATABASE_PATH ??
@@ -16,12 +16,16 @@ if (databasePath !== ":memory:") {
 }
 const db = new Database(databasePath);
 initializeSchema(db);
-seedDemo(db);
+loadSampleCase(db);
 
 const app = express();
 app.get("/api/health", (_request, response) => {
   db.prepare("SELECT 1").get();
   response.json({ status: "ok" });
+});
+
+app.post("/api/cases/load-sample", (_request, response) => {
+  response.json(loadSampleCase(db));
 });
 
 app.listen(port, "127.0.0.1", (error) => {
