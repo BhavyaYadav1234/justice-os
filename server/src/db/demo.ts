@@ -17,14 +17,14 @@ export function seedDemo(db: Database.Database): void {
     if (result.changes === 0) return;
 
     const insertRound = db.prepare(`
-      INSERT INTO rejection_rounds (case_id, round_number, rejection_date, corrective_action)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO rejection_rounds (case_id, round_number, rejection_date, corrective_action, corrective_evidence_submitted_at)
+      VALUES (?, ?, ?, ?, ?)
     `);
     const round1 = insertRound.run(caseId, 1, "2026-08-10",
-      "Corrective invoice and submission acknowledgement provided").lastInsertRowid;
+      "Corrective invoice and submission acknowledgement provided", "2026-08-15").lastInsertRowid;
     const round2 = insertRound.run(caseId, 2, "2026-08-25",
-      "Certified signature verification provided").lastInsertRowid;
-    const round3 = insertRound.run(caseId, 3, "2026-09-12", null).lastInsertRowid;
+      "Certified signature verification provided", "2026-08-30").lastInsertRowid;
+    const round3 = insertRound.run(caseId, 3, "2026-09-12", null, null).lastInsertRowid;
 
     const insertObjection = db.prepare(`
       INSERT INTO objections (case_id, rejection_round_id, objection_key, category, description)
@@ -47,6 +47,9 @@ export function seedDemo(db: Database.Database): void {
       caseId, round3, "inadmissible-expenses", "Financial discrepancy",
       "Certain expenses inadmissible",
     );
+
+    db.prepare("UPDATE objections SET addressed_at = ? WHERE id = ?")
+      .run("2026-08-15", initialInvoiceObjection);
 
     const insertDocument = db.prepare(`
       INSERT INTO documents (case_id, rejection_round_id, kind, filename) VALUES (?, ?, ?, ?)
