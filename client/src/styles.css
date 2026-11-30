@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+@theme {
+  --color-midnight-navy: #0f172a;
+  --color-intelligence-blue: #2563eb;
+}

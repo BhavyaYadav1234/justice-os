@@ -1,0 +1,45 @@
+import Database from "better-sqlite3";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { seedDemo } from "../src/db/demo.js";
+import { initializeSchema } from "../src/db/schema.js";
+
+let db: Database.Database;
+
+beforeEach(() => {
+  db = new Database(":memory:");
+  initializeSchema(db);
+});
+
+afterEach(() => db.close());
+
+it("seeds the synthetic case once and preserves recurring objections across rounds", () => {
+  initializeSchema(db);
+  seedDemo(db);
+  seedDemo(db);
+
+  expect(db.prepare(`
+    SELECT is_synthetic, requires_human_review FROM cases WHERE id = 'JOS-2026-001'
+  `).get()).toEqual({ is_synthetic: 1, requires_human_review: 1 });
+
+  expect(db.prepare(`
+    SELECT r.round_number FROM objections o
+    JOIN rejection_rounds r ON r.id = o.rejection_round_id
+    WHERE o.case_id = 'JOS-2026-001' AND o.objection_key = 'original-invoice'
+    ORDER BY r.round_number
+  `).pluck().all()).toEqual([1, 3]);
+});
+
+it("rejects evidence mappings to documents in a different case", () => {
+  seedDemo(db);
+  db.exec(`
+    INSERT INTO cases (id, category, institution, claim_amount_paise, desired_outcome)
+    VALUES ('other', 'Medical', 'Other office', 0, 'Reimburse');
+    INSERT INTO documents (case_id, kind, filename) VALUES ('other', 'invoice', 'other.pdf');
+  `);
+
+  expect(() => db.exec(`
+    INSERT INTO evidence_mappings (case_id, objection_id, document_id, page_number, extract)
+    SELECT o.case_id, o.id, d.id, 1, 'extract' FROM objections o
+    CROSS JOIN documents d WHERE d.case_id = 'other' LIMIT 1;
+  `)).toThrow(/FOREIGN KEY constraint failed/);
+});
