@@ -13,7 +13,9 @@ npm ci
 npm run dev
 ```
 
-Open **http://localhost:5173**. The root dev command starts Vite and Express together. Vite proxies `/api` requests to Express on port `3001`. Choose **Load Demo Case (JOS-2026-001)** to try the app without an API key or any uploads.
+Open **http://localhost:5173**. The root dev command starts Vite and Express together. Vite proxies `/api` requests to Express on port `3001`. Enter your email and read the six-digit sign-in code in the Express terminal. The code expires in five minutes and locks after three failed attempts. Each email can request a new code once the previous five-minute window ends.
+
+Choose **Continue as demo judge** to sign in to a fresh development-only account, then choose **Load Demo Case (JOS-2026-001)** to try the workflow without an API key or uploads.
 
 ### Analyze your own PDFs
 
@@ -26,6 +28,14 @@ Open **http://localhost:5173**. The root dev command starts Vite and Express tog
 | `PORT` | `3001` | Express port. Set it at the root when starting both workspaces so the dev proxy uses the same port. |
 | `DATABASE_PATH` | `server/data/justice-os.sqlite` | SQLite file. Uploaded originals live in the adjacent `justice-os-uploads/` directory. Use `:memory:` for a temporary database when testing. |
 | `OPENAI_API_KEY` | Unset | Optional server-side key for opted-in analysis. Supply it in the process environment and keep it out of client code and Git. |
+| `NODE_ENV` | Development when unset | Set to `production` for deployments. Production serves authentication cookies over HTTPS and delivers codes through the configured webhook. |
+| `JWT_SECRET` | Random per process in development | Required in production. Use a high-entropy secret of at least 32 characters. |
+| `OTP_DELIVERY_URL` | Unset | Required in production. HTTPS webhook that sends the sign-in code to the supplied email address. |
+| `OTP_DELIVERY_TOKEN` | Unset | Optional bearer token for the delivery webhook. |
+
+The webhook receives a JSON POST with `email` and `code` and must return a 2xx response once it accepts the delivery. Host the client and API on the same HTTPS origin for production.
+
+The SQLite migration preserves existing cases and documents. Cases created before sign-in was added have no owner and remain inaccessible through the API until an administrator verifies ownership and assigns the appropriate user ID. Each account can load its own copy of the synthetic case.
 
 ### Verify or build
 
@@ -35,7 +45,7 @@ npm run typecheck
 npm run build
 ```
 
-Vitest covers the SQLite schema, scoring, replay, sample loading, and the pipeline with mocked OpenAI responses. Builds go to `client/dist/` and `server/dist/`. The dev proxy is the default local way to run the full app. A separate deployment must serve the client and route its same-origin `/api` requests to Express.
+Vitest covers OTP authentication, case isolation, the SQLite schema, scoring, replay, sample loading, and the pipeline with mocked OpenAI responses. Builds go to `client/dist/` and `server/dist/`. The dev proxy is the default local way to run the full app. A separate deployment must serve the client and route its same-origin `/api` requests to Express.
 
 ## Walkthrough · JOS-2026-001
 

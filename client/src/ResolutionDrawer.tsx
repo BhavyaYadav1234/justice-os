@@ -30,7 +30,7 @@ export function initialLetter(data: CaseData) {
   const grounds = data.rounds.at(-1)?.objections ?? [];
   return [
     `To the Reviewing Officer, ${data.institution}`,
-    `Subject: Request for review of medical reimbursement case ${data.id}`,
+    `Subject: Request for review of medical reimbursement case ${data.displayId ?? data.id}`,
     `I request a review of the ${money(data.disputedAmountPaise)} disputed portion of my ${money(data.claimAmountPaise)} reimbursement claim.`,
     ...grounds.map((ground) => {
       const evidence = data.evidenceMappings.filter((mapping) =>
@@ -70,9 +70,9 @@ async function downloadPackage(data: CaseData, letter: string) {
     }
     y += 4;
   }
-  pdf.setProperties({ title: `JusticeOS Resolution Package - ${data.id}` });
+  pdf.setProperties({ title: `JusticeOS Resolution Package - ${data.displayId ?? data.id}` });
   write("JusticeOS Resolution Package", 21, true);
-  write(`${data.id}${data.isSynthetic ? " | Synthetic demo" : ""}`);
+  write(`${data.displayId ?? data.id}${data.isSynthetic ? " | Synthetic demo" : ""}`);
   write("Appeal letter", 15, true);
   write(letter);
   write("Evidence index", 15, true);
@@ -88,7 +88,7 @@ async function downloadPackage(data: CaseData, letter: string) {
     pdf.setPage(page).setFontSize(9).setTextColor("#64748b");
     pdf.text(`${page} / ${pages}`, 192, 286, { align: "right" });
   }
-  pdf.save(`JusticeOS-${data.id}-Resolution-Package.pdf`);
+  pdf.save(`JusticeOS-${data.displayId ?? data.id}-Resolution-Package.pdf`);
 }
 
 export function ResolutionDrawer({ data, letter, setLetter, onClose }: {

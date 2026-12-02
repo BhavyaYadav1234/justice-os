@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { Router, type NextFunction, type Request, type Response } from "express";
+import { Router, type NextFunction, type Request, type RequestHandler, type Response } from "express";
 import multer from "multer";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -21,10 +21,26 @@ const claim = z.object({
   analyze: z.enum(["true", "false"]),
 });
 
-export function caseRoutes(db: Database.Database, uploadsDirectory: string) {
+export function caseRoutes(db: Database.Database, uploadsDirectory: string, requireAuth: RequestHandler) {
   const router = Router();
-  router.post("/load-sample", (_request, response) => {
-    response.json(loadSampleCase(db));
+  router.use(requireAuth);
+  router.param("caseId", (request, response, next, caseId: string) => {
+    const row = db.prepare<[string], { user_id: string | null }>(
+      "SELECT user_id FROM cases WHERE id = ?",
+    ).get(caseId);
+    if (!row) {
+      response.sendStatus(404);
+      return;
+    }
+    if (row.user_id !== request.user!.id) {
+      response.sendStatus(403);
+      return;
+    }
+    next();
+  });
+
+  router.post("/load-sample", (request, response) => {
+    response.json(loadSampleCase(db, request.user!.id));
   });
 
   router.get("/:caseId/documents/:documentId", (request, response) => {
@@ -108,9 +124,9 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string) {
       const result = db.transaction(() => {
         const { institution, desiredOutcome, claimAmountPaise, disputedAmountPaise, rejectionDate } = details;
         db.prepare(`
-          INSERT INTO cases (id, category, institution, claim_amount_paise, disputed_amount_paise, desired_outcome)
-          VALUES (?, 'Medical reimbursement', ?, ?, ?, ?)
-        `).run(id, institution, claimAmountPaise, disputedAmountPaise, desiredOutcome);
+          INSERT INTO cases (id, user_id, category, institution, claim_amount_paise, disputed_amount_paise, desired_outcome)
+          VALUES (?, ?, 'Medical reimbursement', ?, ?, ?, ?)
+        `).run(id, request.user!.id, institution, claimAmountPaise, disputedAmountPaise, desiredOutcome);
         const roundId = db.prepare(`
           INSERT INTO rejection_rounds (case_id, round_number, rejection_date) VALUES (?, 1, ?)
         `).run(id, rejectionDate).lastInsertRowid;

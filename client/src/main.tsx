@@ -1,12 +1,74 @@
-import { Activity, FileCheck2, History, LoaderCircle, Plus, Scale } from "lucide-react";
-import { StrictMode, useState } from "react";
+import { Activity, FileCheck2, History, LoaderCircle, LogOut, Plus, Scale } from "lucide-react";
+import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CaseCreation } from "./CaseCreation";
 import { Workspace } from "./Workspace";
-import { requestCase, type CaseData } from "./caseData";
+import { caseSessionExpired, requestCase, type CaseData } from "./caseData";
+import { authRequest, Login, type SessionUser } from "./Login";
 import "./styles.css";
 
+interface Session {
+  user: SessionUser | null;
+  development: boolean;
+}
+
 function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [sessionError, setSessionError] = useState("");
+  const [signingOut, setSigningOut] = useState(false);
+  const [sessionCheck, setSessionCheck] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    authRequest<Session>("session").then((result) => {
+      if (current) setSession(result);
+    }).catch(() => {
+      if (current) setSessionError("Could not check your session.");
+    });
+    return () => { current = false; };
+  }, [sessionCheck]);
+
+  useEffect(() => {
+    const expire = () => setSession((current) => current && { ...current, user: null });
+    window.addEventListener(caseSessionExpired, expire);
+    return () => window.removeEventListener(caseSessionExpired, expire);
+  }, []);
+
+  async function signOut() {
+    setSigningOut(true);
+    setSessionError("");
+    try {
+      await authRequest("logout", {});
+      setSession((current) => current && { ...current, user: null });
+    } catch {
+      setSessionError("Could not sign out. Try again.");
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
+  if (!session) return <main className="content auth-layout">
+    {sessionError ? <div className="panel auth-card">
+      <p className="error" role="alert">{sessionError}</p>
+      <button className="top-action auth-back" type="button" onClick={() => {
+        setSessionError("");
+        setSessionCheck((value) => value + 1);
+      }}>Try again</button>
+    </div> : <p role="status">Checking your session…</p>}
+  </main>;
+  if (!session.user) return <Login development={session.development}
+    onLogin={(user) => {
+      setSessionError("");
+      setSession({ ...session, user });
+    }} />;
+  return <CaseApp key={session.user.id} onLogout={signOut} signingOut={signingOut} sessionError={sessionError} />;
+}
+
+function CaseApp({ onLogout, signingOut, sessionError }: {
+  onLogout: () => void;
+  signingOut: boolean;
+  sessionError: string;
+}) {
   const [activeCase, setActiveCase] = useState<CaseData | null>(null);
   const [loadingDemo, setLoadingDemo] = useState(false);
   const [error, setError] = useState("");
@@ -35,14 +97,20 @@ function App() {
           setActiveCase(null);
           window.scrollTo(0, 0);
         }} aria-label="JusticeOS home"><span><Scale size={22} /></span>Justice<strong>OS</strong></button>
-        <a className="top-action" href="#new-case" onClick={() => {
-          if (activeCase) {
-            setActiveCase(null);
-            requestAnimationFrame(() => document.getElementById("new-case")?.scrollIntoView());
-          }
-        }}><Plus size={18} />New case</a>
+        <div className="top-actions">
+          <a className="top-action" href="#new-case" onClick={() => {
+            if (activeCase) {
+              setActiveCase(null);
+              requestAnimationFrame(() => document.getElementById("new-case")?.scrollIntoView());
+            }
+          }}><Plus size={18} />New case</a>
+          <button className="top-action" type="button" disabled={signingOut} onClick={onLogout}>
+            <LogOut size={17} />Sign out
+          </button>
+        </div>
       </div>
     </header>
+    {sessionError && <p className="content error session-error" role="alert">{sessionError}</p>}
     {activeCase ? <Workspace key={activeCase.id} data={activeCase} onHome={() => setActiveCase(null)} /> : (
       <main className="content landing">
         <section className="hero">

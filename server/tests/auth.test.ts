@@ -1,0 +1,153 @@
+import Database from "better-sqlite3";
+import express from "express";
+import { once } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { initializeSchema } from "../src/db/schema.js";
+import { createAuth } from "../src/routes/auth.js";
+import { caseRoutes } from "../src/routes/cases.js";
+
+let db: Database.Database;
+let server: Server;
+let base: string;
+let directory: string;
+let now: number;
+const codes = new Map<string, string>();
+
+beforeEach(async () => {
+  db = new Database(":memory:");
+  initializeSchema(db);
+  now = Date.now();
+  codes.clear();
+  directory = await mkdtemp(join(tmpdir(), "justice-os-auth-"));
+  const { router, requireAuth } = createAuth(db, {
+    secret: "a-test-signing-secret-with-32-characters",
+    development: true,
+    now: () => now,
+    deliverCode(email, code) { codes.set(email, code); },
+  });
+  const app = express();
+  app.use("/api/auth", router);
+  app.use("/api/cases", caseRoutes(db, directory, requireAuth));
+  server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing test server port");
+  base = `http://127.0.0.1:${address.port}/api`;
+});
+
+afterEach(async () => {
+  if (server?.listening) await new Promise<void>((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+  });
+  db.close();
+  await rm(directory, { force: true, recursive: true });
+});
+
+function post(path: string, body: object, cookie?: string) {
+  return fetch(base + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}) },
+    body: JSON.stringify(body),
+  });
+}
+
+async function requestCode(email: string) {
+  const response = await post("/auth/request-otp", { email });
+  expect(response.status).toBe(202);
+  const result = await response.json();
+  const code = codes.get(email);
+  expect(code).toMatch(/^\d{6}$/);
+  expect(result).toEqual({ challengeId: expect.any(String) });
+  return { challengeId: result.challengeId as string, code: code! };
+}
+
+async function signIn(email: string) {
+  const challenge = await requestCode(email);
+  const response = await post("/auth/verify-otp", challenge);
+  expect(response.status).toBe(200);
+  const cookie = response.headers.get("set-cookie")!;
+  expect(cookie).toMatch(/HttpOnly/i);
+  expect(cookie).toMatch(/SameSite=Strict/i);
+  return { cookie: cookie.split(";")[0], user: (await response.json()).user, challenge };
+}
+
+it("rejects the correct OTP after five minutes and accepts a fresh one", async () => {
+  const email = "expiry@example.com";
+  const expired = await requestCode(email);
+  now += 5 * 60 * 1000;
+  const response = await post("/auth/verify-otp", expired);
+  expect(response.status).toBe(401);
+  expect(response.headers.get("set-cookie")).toBeNull();
+
+  await signIn(email);
+});
+
+it("locks an OTP after three failures without allowing a new challenge to reset the limit", async () => {
+  const email = "lockout@example.com";
+  const challenge = await requestCode(email);
+  const wrongCode = challenge.code === "000000" ? "000001" : "000000";
+
+  for (const status of [401, 401, 429]) {
+    const response = await post("/auth/verify-otp", { ...challenge, code: wrongCode });
+    expect(response.status).toBe(status);
+  }
+  expect((await post("/auth/request-otp", { email })).status).toBe(429);
+  const blocked = await post("/auth/verify-otp", challenge);
+  expect(blocked.status).toBe(429);
+  expect(blocked.headers.get("set-cookie")).toBeNull();
+});
+
+it("isolates case documents and gives each user an owned synthetic case", async () => {
+  const alice = await signIn("alice@example.com");
+  const bob = await signIn("bob@example.com");
+  expect((await post("/cases/load-sample", {})).status).toBe(401);
+
+  const aliceSample = await post("/cases/load-sample", {}, alice.cookie);
+  expect(aliceSample.status).toBe(200);
+  const sample = await aliceSample.json();
+  const bobSample = await post("/cases/load-sample", {}, bob.cookie);
+  expect(bobSample.status).toBe(200);
+  const otherSample = await bobSample.json();
+  expect(sample.displayId).toBe("JOS-2026-001");
+  expect(otherSample.id).not.toBe(sample.id);
+  expect(db.prepare("SELECT user_id FROM cases WHERE id = ?").pluck().get(sample.id)).toBe(alice.user.id);
+
+  const path = join(directory, "alice.pdf");
+  await writeFile(path, "%PDF-1.4\nPrivate case contents");
+  db.prepare(`
+    INSERT INTO cases (id, user_id, category, institution, claim_amount_paise, desired_outcome)
+    VALUES ('private-case', ?, 'Medical', 'Office', 0, 'Reimburse')
+  `).run(alice.user.id);
+  const document = db.prepare(`
+    INSERT INTO documents (case_id, kind, filename, storage_path) VALUES ('private-case', 'invoice', 'alice.pdf', ?)
+  `).run(path).lastInsertRowid;
+  const documentUrl = `${base}/cases/private-case/documents/${document}`;
+  expect((await fetch(documentUrl)).status).toBe(401);
+  expect((await fetch(documentUrl, { headers: { Cookie: bob.cookie } })).status).toBe(403);
+  const allowed = await fetch(documentUrl, { headers: { Cookie: alice.cookie } });
+  expect(allowed.status).toBe(200);
+  expect(await allowed.text()).toContain("Private case contents");
+});
+
+it("consumes a verified OTP and revokes the JWT on logout", async () => {
+  const { cookie, challenge } = await signIn("signout@example.com");
+  expect((await post("/auth/verify-otp", challenge)).status).toBe(401);
+  const logout = await post("/auth/logout", {}, cookie);
+  expect(logout.status).toBe(204);
+  expect(logout.headers.get("set-cookie")).toMatch(/Expires=/i);
+  expect((await post("/cases/load-sample", {}, cookie)).status).toBe(401);
+});
+
+it("gives development demo logins separate identities", async () => {
+  const first = await post("/auth/demo", {});
+  const second = await post("/auth/demo", {});
+  expect(first.status).toBe(200);
+  expect(second.status).toBe(200);
+  const { user } = await first.json();
+  expect((await second.json()).user.id).not.toBe(user.id);
+  expect((await post("/auth/request-otp", { email: user.email })).status).toBe(400);
+});

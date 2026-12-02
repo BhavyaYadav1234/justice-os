@@ -12,6 +12,22 @@ beforeEach(() => {
 
 afterEach(() => db.close());
 
+it("migrates existing cases in place without assigning them to a user", () => {
+  db.exec(`
+    ALTER TABLE cases DROP COLUMN user_id;
+    INSERT INTO cases (id, category, institution, claim_amount_paise, desired_outcome)
+    VALUES ('legacy', 'Medical', 'Legacy office', 0, 'Reimburse');
+    INSERT INTO documents (case_id, kind, filename) VALUES ('legacy', 'invoice', 'legacy.pdf');
+  `);
+
+  initializeSchema(db);
+  initializeSchema(db);
+  expect(db.prepare("SELECT user_id FROM cases WHERE id = 'legacy'").get()).toEqual({ user_id: null });
+  expect(db.prepare("SELECT filename FROM documents WHERE case_id = 'legacy'").pluck().get()).toBe("legacy.pdf");
+  expect(() => db.exec("UPDATE cases SET user_id = 'unknown' WHERE id = 'legacy'"))
+    .toThrow(/FOREIGN KEY constraint failed/);
+});
+
 it("seeds the synthetic case once and preserves recurring objections across rounds", () => {
   initializeSchema(db);
   seedDemo(db);

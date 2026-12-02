@@ -33,6 +33,7 @@ export interface Evidence extends Omit<Citation, "documentId"> {
 }
 export interface CaseData {
   id: string;
+  displayId?: string;
   institution: string;
   desiredOutcome: string;
   claimAmountPaise: number;
@@ -54,8 +55,11 @@ export const dateLabel = (date: string) => new Intl.DateTimeFormat("en-IN", {
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
 }).format(new Date(date));
 
+export const caseSessionExpired = "justiceos:session-expired";
+
 export async function requestCase(path: string, body?: FormData): Promise<CaseData> {
   const response = await fetch(path, { method: "POST", body });
+  if (response.status === 401) window.dispatchEvent(new Event(caseSessionExpired));
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) throw new Error(result?.error ?? "Could not load the case. Try again.");
   return result;

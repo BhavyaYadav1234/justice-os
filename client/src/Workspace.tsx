@@ -114,7 +114,7 @@ export function Workspace({ data, onHome }: { data: CaseData; onHome: () => void
   return <main className="workspace content">
     <button type="button" className="home-link" onClick={onHome}>Cases / <strong>Workspace</strong></button>
     <header className="workspace-heading">
-      <div><div className="case-labels"><span className="mono">{data.id}</span>
+      <div><div className="case-labels"><span className="mono">{data.displayId ?? data.id}</span>
         {data.isSynthetic && <span className="badge blue">Synthetic demo</span>}</div>
         <h1>Medical reimbursement</h1><p>{data.institution}</p></div>
       <button type="button" className="button primary" onClick={() => setDrawer(true)}>

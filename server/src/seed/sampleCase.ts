@@ -80,16 +80,17 @@ const evidence = [
   [3, "essentiality-certificate", "Essentiality_certificate.pdf"],
 ] as const;
 
-export function loadSampleCase(db: Database.Database) {
+export function loadSampleCase(db: Database.Database, userId: string | null = null) {
   return db.transaction(() => {
-    const caseId = claim.id;
+    const caseId = userId ? `${claim.id}-${userId}` : claim.id;
     db.prepare(`
-      INSERT INTO cases (id, category, institution, claim_amount_paise, disputed_amount_paise, desired_outcome, is_synthetic)
-      VALUES (?, ?, ?, ?, ?, ?, 1) ON CONFLICT (id) DO NOTHING
-    `).run(caseId, claim.category, claim.institution, claim.claimAmountPaise,
+      INSERT INTO cases (id, user_id, category, institution, claim_amount_paise, disputed_amount_paise, desired_outcome, is_synthetic)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 1) ON CONFLICT (id) DO NOTHING
+    `).run(caseId, userId, claim.category, claim.institution, claim.claimAmountPaise,
       claim.disputedAmountPaise, claim.desiredOutcome);
-    const isSynthetic = db.prepare("SELECT is_synthetic FROM cases WHERE id = ?").pluck().get(caseId);
-    if (isSynthetic !== 1) throw new Error("The reserved sample case ID is already in use");
+    const sample = db.prepare("SELECT 1 FROM cases WHERE id = ? AND user_id IS ? AND is_synthetic = 1")
+      .get(caseId, userId);
+    if (!sample) throw new Error("The reserved sample case ID is already in use");
 
     const roundIds = new Map<number, number>();
     const objectionIds = new Map<string, number>();
@@ -166,6 +167,8 @@ export function loadSampleCase(db: Database.Database) {
     const currentRound = rounds[2];
     return {
       ...claim,
+      id: caseId,
+      displayId: claim.id,
       rounds: rounds.map((round) => ({
         ...round,
         objections: round.objections.map((objection) => {
