@@ -9,7 +9,8 @@ const rule = { calendarDaysAfterRejection: 2 };
 it("normalizes ISO and day-first dates across a leap day and allows same-day events", () => {
   expect(parseCalendarDate("29/02/2024")).toBe(parseCalendarDate("2024-02-29"));
   expect(validateChronology(events, { asOf: "2024-03-01", appealDeadline: rule })).toMatchObject({
-    valid: true, deadline: { status: "upcoming", dueDate: "2024-03-02", daysRemaining: 1 },
+    valid: true, normalizedEvents: { admission: "2024-02-27", discharge: "2024-02-27" },
+    deadline: { status: "upcoming", dueDate: "2024-03-02", daysRemaining: 1 },
   });
 });
 
@@ -46,5 +47,7 @@ it("handles fixed dates and refuses missing, inconsistent, or out-of-range deadl
     expect(validateChronology(events, { asOf, appealDeadline }).deadline.status).toBe("Verification required");
   }
   expect(validateChronology({}, { asOf, appealDeadline: rule }).deadline.status).toBe("Verification required");
+  expect(validateChronology({ rejection: "2024-02-30" }, { asOf, appealDeadline: { dueDate: "2024-03-01" } })
+    .deadline.status).toBe("Verification required");
   expect(() => validateChronology(events, { asOf: "invalid", appealDeadline: rule })).toThrow(RangeError);
 });

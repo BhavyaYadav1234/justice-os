@@ -32,7 +32,7 @@ it("flags overapproval and a nonzero disputed balance", () => {
 it("distinguishes missing totals from recorded zeros and rejects an overflowing sum", () => {
   expect(reconcileFinances({ claimedPaise: 0, approvedPaise: 0 }))
     .toMatchObject({ invoiceTotalPaise: null, reportedDisputedPaise: null });
-  expect(reconcileFinances({ claimedPaise: 0, approvedPaise: 0, invoiceItemsPaise: [], disputedPaise: 0 }))
+  expect(reconcileFinances({ claimedPaise: 0, approvedPaise: 0, invoiceItemsPaise: [0], disputedPaise: 0 }))
     .toMatchObject({ invoiceTotalPaise: 0, reportedDisputedPaise: 0, discrepancies: [] });
   expect(() => reconcileFinances({ claimedPaise: 10, approvedPaise: 0,
     invoiceItemsPaise: [Number.MAX_SAFE_INTEGER, 1] })).toThrow(RangeError);
@@ -45,4 +45,13 @@ it.each([-1, 0.1, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])("rejects invalid 
     .toThrow(RangeError);
   expect(() => reconcileFinances({ claimedPaise: 10, approvedPaise: 0, disputedPaise: value }))
     .toThrow(RangeError);
+});
+
+it("reports unobserved approval and empty line items without inventing a balance", () => {
+  expect(reconcileFinances({ claimedPaise: 100, invoiceItemsPaise: [], disputedPaise: 10 }))
+    .toMatchObject({
+      approvedPaise: null, invoiceTotalPaise: null, expectedDisputedPaise: null,
+      checks: { approval: "missing_input", invoice_total: "missing_input", disputed_balance: "missing_input" },
+      discrepancies: [],
+    });
 });

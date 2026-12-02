@@ -8,10 +8,16 @@ import { z } from "zod";
 import type { runRejectionPipeline, PipelineDocument } from "../ai/rejectionPipeline.js";
 import { loadSampleCase } from "../seed/sampleCase.js";
 import { pdfUpload } from "../security/pdfUpload.js";
-import { parseCalendarDate } from "../engines/chronologyValidator.js";
-import { createGroundingGuard, VERIFICATION_REQUIRED, type Citation } from "../engines/groundingGuard.js";
+import { parseCalendarDate, validateChronology } from "../engines/chronologyValidator.js";
+import { VERIFICATION_REQUIRED, type Citation } from "../engines/groundingGuard.js";
+import { createGroundingGuard } from "../db/citationGrounding.js";
+import { reconcileFinances } from "../engines/financialReconciler.js";
 import { recordCaseAction } from "../db/caseAudit.js";
 import { createCaseDeletion } from "../db/caseDeletion.js";
+
+const indiaDate = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+});
 
 const kinds = z.array(z.enum(["rejection_notice", "policy", "supporting"]));
 const claim = z.object({
@@ -116,6 +122,11 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string) {
     }
 
     const details = form.data;
+    const amounts = { claimedPaise: details.claimAmountPaise, disputedPaise: details.disputedAmountPaise };
+    const financialComparison = reconcileFinances(amounts);
+    const dateParts = indiaDate.formatToParts(new Date());
+    const asOf = ["year", "month", "day"].map((part) => dateParts.find(({ type }) => type === part)!.value).join("-");
+    const chronology = validateChronology({ rejection: details.rejectionDate }, { asOf });
     const { PDFParse } = await import("pdf-parse");
     const documents: (PipelineDocument & { filename: string; roundNumber: number; pageCount: number })[] = [];
     for (const [index, file] of files.entries()) {
@@ -145,10 +156,7 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string) {
         const pipeline = await import("../ai/rejectionPipeline.js");
         analysis = await pipeline.runRejectionPipeline({
           documents,
-          amounts: {
-            claimedPaise: details.claimAmountPaise,
-            approvedPaise: details.claimAmountPaise - details.disputedAmountPaise,
-          },
+          amounts,
         });
         analysisMessage = analysis.sourceVerification ??
           (analysis.objections.length ? "" : "No objection extracts were identified. Review the original notice.");
@@ -196,9 +204,7 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string) {
           const guard = createGroundingGuard(db, id);
           const grounded = (source: Citation, allowedKinds: readonly string[]) => {
             const document = uploads.get(source.documentId);
-            return document !== undefined && guard(remapCitation(source), {
-              filename: document.filename, pages: result.getGroundingPages(source.documentId),
-            }, allowedKinds) === "Verified";
+            return document !== undefined && guard(remapCitation(result.restoreCitation(source)), document, allowedKinds) === "Grounded";
           };
           if (!result.objections.every(({ notice }) => grounded(notice, ["rejection_notice"])) ||
               !result.evidenceMappings.every(({ source }) => grounded(source, ["supporting"])) ||
@@ -241,6 +247,7 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string) {
           category: "Medical reimbursement", isSynthetic: false, requiresHumanReview: true,
           rounds: [{ roundNumber: 1, rejectionDate, submittedAt: null, correctiveAction: null, objections }],
           documents: savedDocuments, evidenceMappings, replay: [], analysisMessage,
+          financialComparison, chronology,
           appealDraft: analysis?.appealDraft.replace(/\((\d+), p\. (\d+)\)/g,
             (reference, documentId: string, pageNumber: string) => {
               const document = savedDocuments[Number(documentId) - 1];

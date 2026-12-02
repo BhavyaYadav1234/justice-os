@@ -4,7 +4,7 @@ import { z } from "zod";
 import { createPiiRedactor } from "../security/piiRedactor.js";
 
 import { reconcileFinances, type FinancialReconciliationInput } from "../engines/financialReconciler.js";
-import { hasGroundedExtract, VERIFICATION_REQUIRED } from "../engines/groundingGuard.js";
+import { hasGroundedExtract, VERIFICATION_REQUIRED, type Citation } from "../engines/groundingGuard.js";
 
 export { VERIFICATION_REQUIRED } from "../engines/groundingGuard.js";
 
@@ -60,8 +60,6 @@ const draftSchema = z.strictObject({
     request: z.enum(["review_evidence", "clarify_requirement", "reconsider_ground"]),
   })),
 });
-
-type Citation = z.infer<typeof citation>;
 
 export interface PipelineDocument {
   id: string;
@@ -187,9 +185,12 @@ Do not calculate or compare dates or amounts. All results require human review.`
   const policyFindings = objections.map(({ objectionKey }) => {
     const candidates = policy.findings.filter((finding) => finding.objectionKey === objectionKey);
     const rule = candidates.length === 1 ? candidates[0].rule : null;
-    return rule && !ungroundedKeys.has(objectionKey) && grounded(rule, (d) => d.kind === "policy")
-      ? { objectionKey, status: "Verified" as const, rule }
-      : { objectionKey, status: VERIFICATION_REQUIRED, rule: null };
+    return {
+      objectionKey,
+      status: VERIFICATION_REQUIRED,
+      rule: rule && !ungroundedKeys.has(objectionKey) && grounded(rule, (d) => d.kind === "policy")
+        ? rule : null,
+    };
   });
 
   const draft = await runStage("appeal_drafter",
@@ -203,13 +204,15 @@ Do not calculate or compare dates or amounts. All results require human review.`
     const objection = objectionsByKey.get(key);
     const finding = policyFindings.find((item) => item.objectionKey === key);
     if (!objection || !finding) return [];
-    const action = finding.rule ? requestedActions.get(key) ?? "reconsider_ground" : "clarify_requirement";
+    const action = requestedActions.get(key) ?? "clarify_requirement";
     const sources = evidenceMappings.filter((mapping) => mapping.objectionKey === key);
     return [[
       `Ground: ${formatCitation(objection.notice)}`,
       requests[action],
+      ...(action === "clarify_requirement" ? [] : [requests.clarify_requirement]),
       ...sources.map(({ source }) => `Supporting evidence: ${formatCitation(source)}`),
-      finding.rule ? `Rule: ${formatCitation(finding.rule)}` : VERIFICATION_REQUIRED,
+      ...(finding.rule ? [`Policy excerpt for review: ${formatCitation(finding.rule)}`] : []),
+      VERIFICATION_REQUIRED,
     ].join("\n")];
   });
   const appealDraft = [
@@ -225,7 +228,7 @@ Do not calculate or compare dates or amounts. All results require human review.`
     objections, evidenceMappings, policyFindings, contradictions, financialComparison,
     appealDraft: redactor.rehydrate(appealDraft),
     sourceVerification: rejectedSources ? VERIFICATION_REQUIRED : null,
-    getGroundingPages: (id: string) => documentsById.get(id)?.pages ?? [],
+    restoreCitation: (source: Citation): Citation => ({ ...source, extract: redactor.rehydrate(source.extract) }),
     requiresHumanReview: true as const,
   };
 }

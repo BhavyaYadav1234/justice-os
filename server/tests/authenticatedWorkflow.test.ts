@@ -84,6 +84,9 @@ it("signs in, creates a PDF case, computes readiness from API data, replays thre
   const { body: created } = await upload(agent, pdf).expect(201);
   expect(created).toMatchObject({
     isSynthetic: false, requiresHumanReview: true, claimAmountPaise: 35_000_000,
+    financialComparison: { approvedPaise: null, checks: { disputed_balance: "missing_input" } },
+    chronology: { normalizedEvents: { rejection: "2026-09-12" },
+      deadline: { status: "Verification required" } },
     disputedAmountPaise: 20_000_000, rounds: [{ roundNumber: 1, rejectionDate: "2026-09-12" }],
     documents: [{ filename: "notice.pdf", pages: [
       { pageNumber: 1, text: expect.stringContaining("The original invoice is missing.") },

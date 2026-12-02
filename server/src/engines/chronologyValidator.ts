@@ -1,8 +1,31 @@
 const dayMilliseconds = 86_400_000;
 const eventOrder = ["admission", "discharge", "claimSubmission", "rejection"] as const;
-type Event = typeof eventOrder[number];
+export type ClaimEvent = typeof eventOrder[number];
 
 export type AppealDeadline = { dueDate: string } | { calendarDaysAfterRejection: number };
+
+export interface ChronologyOptions {
+  asOf: string;
+  /** Supply a rule only after verifying its source and applicability. */
+  appealDeadline?: AppealDeadline;
+}
+
+export type DeadlineResult =
+  | { status: "Verification required"; dueDate: null; daysRemaining: null }
+  | { status: "upcoming" | "due_today" | "overdue"; dueDate: string; daysRemaining: number };
+
+export interface ChronologyResult {
+  valid: boolean;
+  normalizedEvents: Partial<Record<ClaimEvent, string>>;
+  missingEvents: ClaimEvent[];
+  invalidEvents: ClaimEvent[];
+  outOfOrder: { earlier: ClaimEvent; later: ClaimEvent }[];
+  deadline: DeadlineResult;
+}
+
+function formatCalendarDay(day: number): string {
+  return new Date(day * dayMilliseconds).toISOString().slice(0, 10);
+}
 
 export function parseCalendarDate(value: string): number | null {
   const text = value.trim();
@@ -15,13 +38,13 @@ export function parseCalendarDate(value: string): number | null {
 }
 
 export function validateChronology(
-  events: Partial<Record<Event, string>>,
-  options: { asOf: string; appealDeadline?: AppealDeadline },
-) {
-  const dates = new Map<Event, number>();
-  const missingEvents: Event[] = [];
-  const invalidEvents: Event[] = [];
-  const outOfOrder: { earlier: Event; later: Event }[] = [];
+  events: Partial<Record<ClaimEvent, string>>,
+  options: ChronologyOptions,
+): ChronologyResult {
+  const dates = new Map<ClaimEvent, number>();
+  const missingEvents: ClaimEvent[] = [];
+  const invalidEvents: ClaimEvent[] = [];
+  const outOfOrder: { earlier: ClaimEvent; later: ClaimEvent }[] = [];
   for (const event of eventOrder) {
     const value = events[event];
     if (value === undefined || value.trim() === "") {
@@ -44,12 +67,14 @@ export function validateChronology(
   const rejection = dates.get("rejection");
   const rule = options.appealDeadline;
   let dueDay: number | null = null;
-  if (rule && "dueDate" in rule) {
+  if (rule && rejection !== undefined && "dueDate" in rule) {
     dueDay = parseCalendarDate(rule.dueDate);
-  } else if (rule && rejection !== undefined &&
+  } else if (rule && rejection !== undefined && "calendarDaysAfterRejection" in rule &&
     Number.isSafeInteger(rule.calendarDaysAfterRejection) && rule.calendarDaysAfterRejection >= 0) {
-    const calculated = rejection + rule.calendarDaysAfterRejection;
-    if (calculated <= parseCalendarDate("9999-12-31")!) dueDay = calculated;
+    const lastDay = parseCalendarDate("9999-12-31")!;
+    if (rule.calendarDaysAfterRejection <= lastDay - rejection) {
+      dueDay = rejection + rule.calendarDaysAfterRejection;
+    }
   }
   if (dueDay !== null && rejection !== undefined && dueDay < rejection) dueDay = null;
 
@@ -58,11 +83,12 @@ export function validateChronology(
     ? { status: "Verification required" as const, dueDate: null, daysRemaining: null }
     : {
       status: daysRemaining < 0 ? "overdue" as const : daysRemaining === 0 ? "due_today" as const : "upcoming" as const,
-      dueDate: new Date(dueDay * dayMilliseconds).toISOString().slice(0, 10),
+      dueDate: formatCalendarDay(dueDay),
       daysRemaining,
     };
   return {
     valid: missingEvents.length === 0 && invalidEvents.length === 0 && outOfOrder.length === 0,
+    normalizedEvents: Object.fromEntries([...dates].map(([event, day]) => [event, formatCalendarDay(day)])),
     missingEvents, invalidEvents, outOfOrder, deadline,
   };
 }

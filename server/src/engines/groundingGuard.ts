@@ -1,5 +1,3 @@
-import type Database from "better-sqlite3";
-
 export const VERIFICATION_REQUIRED = "Verification required";
 
 export interface Citation {
@@ -8,31 +6,37 @@ export interface Citation {
   extract: string;
 }
 
-export function hasGroundedExtract(
-  source: Citation,
-  pages: readonly { pageNumber: number; text: string }[],
-): boolean {
+export interface DocumentPage {
+  pageNumber: number;
+  text: string;
+}
+
+export interface GroundingDocument {
+  id: string;
+  caseId: string;
+  filename: string;
+  kind: string;
+  pageCount: number | null;
+  pages: readonly DocumentPage[];
+}
+
+export type GroundingResult = "Grounded" | typeof VERIFICATION_REQUIRED;
+
+export function hasGroundedExtract(source: Citation, pages: readonly DocumentPage[]): boolean {
   return Number.isSafeInteger(source.pageNumber) && source.pageNumber > 0 &&
     source.extract.trim().length > 0 && pages.some((page) =>
       page.pageNumber === source.pageNumber && page.text.includes(source.extract),
     );
 }
 
-export function createGroundingGuard(db: Database.Database, caseId: string) {
-  const lookup = db.prepare<[string, string], { filename: string; kind: string; page_count: number | null }>(`
-    SELECT filename, kind, page_count FROM documents
-    WHERE case_id = ? AND id = ? AND storage_path IS NOT NULL
-  `);
-
-  return (
-    source: Citation,
-    upload: { filename: string; pages: readonly { pageNumber: number; text: string }[] },
-    allowedKinds: readonly string[],
-  ) => {
-    const record = lookup.get(caseId, source.documentId);
-    return record && record.filename === upload.filename && allowedKinds.includes(record.kind) &&
-      record.page_count !== null && source.pageNumber <= record.page_count &&
-      hasGroundedExtract(source, upload.pages)
-      ? "Verified" as const : VERIFICATION_REQUIRED;
-  };
+export function verifyGrounding(
+  source: Citation,
+  document: GroundingDocument | undefined,
+  context: { caseId: string; filename: string; allowedKinds: readonly string[] },
+): GroundingResult {
+  return document && document.id === source.documentId && document.caseId === context.caseId &&
+    document.filename === context.filename && context.allowedKinds.includes(document.kind) &&
+    document.pageCount !== null && Number.isSafeInteger(document.pageCount) &&
+    source.pageNumber <= document.pageCount && hasGroundedExtract(source, document.pages)
+    ? "Grounded" : VERIFICATION_REQUIRED;
 }

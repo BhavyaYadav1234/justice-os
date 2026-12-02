@@ -112,7 +112,7 @@ it("keeps identifiers out of every OpenAI stage and restores them only in the lo
   expect(result.appealDraft).not.toContain("[REDACTED_");
 });
 
-it("retains a verified policy excerpt and a sourced contradiction in the appeal package", async () => {
+it("retains grounded policy and contradiction excerpts for review without verifying applicability", async () => {
   const objectionKey = "original-invoice";
   const rule = { documentId: "policy", pageNumber: 1, extract: "Supply the original invoice." };
   const currentNotice = { ...notice, extract: "Original invoice missing." };
@@ -127,7 +127,8 @@ it("retains a verified policy excerpt and a sourced contradiction in the appeal 
     documents: [{ ...documents[0], pages: [{ pageNumber: 1, text: currentNotice.extract }] },
       ...documents.slice(1)],
   }, { client });
-  expect(result.policyFindings).toEqual([{ objectionKey, status: "Verified", rule }]);
+  expect(result.policyFindings).toEqual([{ objectionKey, status: "Verification required", rule }]);
   expect(result.contradictions).toEqual([{ objectionKey, source: invoice }]);
   expect(result.appealDraft).toContain("Supply the original invoice.");
+  expect(result.appealDraft).toContain("Verification required");
 });

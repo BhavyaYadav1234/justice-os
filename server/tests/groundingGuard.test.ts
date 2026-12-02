@@ -1,7 +1,8 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { initializeSchema } from "../src/db/schema.js";
-import { createGroundingGuard, VERIFICATION_REQUIRED } from "../src/engines/groundingGuard.js";
+import { VERIFICATION_REQUIRED } from "../src/engines/groundingGuard.js";
+import { createGroundingGuard } from "../src/db/citationGrounding.js";
 
 let db: Database.Database;
 const upload = {
@@ -30,7 +31,7 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 it("verifies the exact, contiguous extract on the uploaded policy page", () => {
-  expect(createGroundingGuard(db, "owned")(citation, upload, ["policy"])).toBe("Verified");
+  expect(createGroundingGuard(db, "owned")(citation, upload, ["policy"])).toBe("Grounded");
 });
 
 it.each([
