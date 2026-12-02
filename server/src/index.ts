@@ -1,15 +1,11 @@
 import Database from "better-sqlite3";
-import express from "express";
-import helmet from "helmet";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { initializeSchema } from "./db/schema.js";
-import { createAuth } from "./routes/auth.js";
-import { caseRoutes } from "./routes/cases.js";
+import { createApp } from "./app.js";
 
 const port = z.coerce.number().int().min(1).max(65535).parse(process.env.PORT ?? 3001);
 const databasePath = process.env.DATABASE_PATH ??
@@ -25,8 +21,12 @@ if (databasePath !== ":memory:") {
   mkdirSync(dirname(databasePath), { recursive: true });
 }
 const db = new Database(databasePath);
-initializeSchema(db);
-const { router: authRoutes, requireAuth } = createAuth(db, {
+const uploadsDirectory = join(
+  databasePath === ":memory:" ? tmpdir() : dirname(databasePath), "justice-os-uploads",
+);
+const trustedProxyHops = process.env.TRUSTED_PROXY_HOPS === undefined ? undefined
+  : z.coerce.number().int().nonnegative().parse(process.env.TRUSTED_PROXY_HOPS);
+const app = createApp(db, uploadsDirectory, {
   secret,
   development,
   async deliverCode(email, code) {
@@ -48,22 +48,7 @@ const { router: authRoutes, requireAuth } = createAuth(db, {
     await result.body?.cancel();
     if (!result.ok) throw new Error("OTP delivery failed");
   },
-});
-
-const app = express();
-if (process.env.TRUSTED_PROXY_HOPS !== undefined) {
-  app.set("trust proxy", z.coerce.number().int().nonnegative().parse(process.env.TRUSTED_PROXY_HOPS));
-}
-app.use(helmet({ strictTransportSecurity: development ? false : undefined }));
-app.get("/api/health", (_request, response) => {
-  db.prepare("SELECT 1").get();
-  response.json({ status: "ok" });
-});
-
-app.use("/api/auth", authRoutes);
-app.use("/api/cases", caseRoutes(db, join(
-  databasePath === ":memory:" ? tmpdir() : dirname(databasePath), "justice-os-uploads",
-), requireAuth));
+}, trustedProxyHops);
 
 app.listen(port, "127.0.0.1", (error) => {
   if (error) throw error;

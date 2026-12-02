@@ -9,6 +9,7 @@ import {
 import { dateLabel, fetchCaseAction, missingEvidence, money, type CaseData, type Citation, type Evidence } from "./caseData";
 import { initialLetter, Modal, ResolutionDrawer } from "./ResolutionDrawer";
 import { CaseAuditTrail } from "./CaseAuditTrail";
+import { caseChecklistItems, initialReadinessChecks, matchingEvidence } from "./caseReadiness";
 import { EscalationNavigator } from "./EscalationNavigator";
 
 type ChecklistGroup = "requiredDocuments" | "rejectionGroundsAddressed" | "supportingEvidenceMapped" | "rulesVerified";
@@ -27,36 +28,9 @@ const tabs = [
   { name: "Escalation", icon: Route },
 ] as const;
 
-function matches(data: CaseData, round: number, key: string) {
-  return data.evidenceMappings.filter((mapping) => mapping.roundNumber === round && mapping.objectionKey === key);
-}
-
-function checklistItems(data: CaseData) {
-  const current = data.rounds.at(-1)!;
-  const grounds = current.objections;
-  return {
-    requiredDocuments: [
-      { label: "Rejection notice", initial: data.documents.some((doc) => doc.kind === "rejection_notice") },
-      { label: "Claim application", initial: data.documents.some((doc) => doc.filename === "Original_reimbursement_application.pdf") },
-      { label: "Supporting documents complete", initial: false },
-    ],
-    rejectionGroundsAddressed: grounds.map((item) => ({ label: item.description, initial: Boolean(item.addressedAt) })),
-    supportingEvidenceMapped: grounds.map((item) => ({
-      label: item.description, initial: matches(data, current.roundNumber, item.objectionKey).length > 0,
-    })),
-    rulesVerified: grounds.map((item) => ({ label: item.description, initial: item.ruleVerification === "Verified" })),
-  };
-}
-
 function Readiness({ data }: { data: CaseData }) {
-  const groups = checklistItems(data);
-  const [checks, setChecks] = useState<AppealReadinessInput>({
-    requiredDocuments: groups.requiredDocuments.map((item) => item.initial),
-    rejectionGroundsAddressed: groups.rejectionGroundsAddressed.map((item) => item.initial),
-    supportingEvidenceMapped: groups.supportingEvidenceMapped.map((item) => item.initial),
-    rulesVerified: groups.rulesVerified.map((item) => item.initial),
-    procedureVerified: false, deadlineVerified: false,
-  });
+  const groups = caseChecklistItems(data);
+  const [checks, setChecks] = useState<AppealReadinessInput>(() => initialReadinessChecks(groups));
   const { score, breakdown } = calculateAppealReadinessScore(checks);
   return <section className="panel readiness">
     <div className="section-heading"><span className="icon-box"><ClipboardList size={20} /></span>
@@ -166,7 +140,7 @@ export function Workspace({ data, onHome, onDeleted }: {
           {data.analysisMessage && <p className="panel empty">{data.analysisMessage}</p>}
           {!data.analysisMessage && current.objections.length === 0 && <p className="panel empty">No objections are available to review.</p>}
           {current.objections.map((item) => {
-            const evidence = matches(data, current.roundNumber, item.objectionKey);
+            const evidence = matchingEvidence(data, current.roundNumber, item.objectionKey);
             const missing = missingEvidence(item, evidence.length > 0);
             const recurring = repeated.some((entry) => entry.objection.objectionKey === item.objectionKey);
             return <article className={`panel objection ${recurring ? "recurring" : ""}`} key={item.objectionKey}>

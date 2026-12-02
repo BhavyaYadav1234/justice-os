@@ -52,7 +52,9 @@ npm run typecheck
 npm run build
 ```
 
-Vitest covers OTP authentication, case isolation, the SQLite schema, scoring, replay, sample loading, and the pipeline with mocked OpenAI responses. Builds go to `client/dist/` and `server/dist/`. The dev proxy is the default local way to run the full app. A separate deployment must serve the client and route its same-origin `/api` requests to Express.
+Vitest covers the SQLite schema, deterministic engines, and the analysis pipeline with mocked OpenAI responses. The Supertest workflow exercises the production Express middleware and routers with a temporary SQLite database, local upload storage, and a test OTP delivery callback. It covers OTP sign-in and logout, real multipart PDFs, case ownership, readiness scoring from API data, three-round Replay, the audit trail, and deletion rollback. It runs without external services. [Authenticated workflow tests](server/tests/authenticatedWorkflow.test.ts)
+
+Builds go to `client/dist/` and `server/dist/`. The dev proxy is the default local way to run the full app. A separate deployment must serve the client and route its same-origin `/api` requests to Express.
 
 ## Walkthrough · JOS-2026-001
 
@@ -114,14 +116,66 @@ flowchart LR
 
 The readiness score consists of required documents (30), rejection grounds addressed (25), evidence mapped (20), rules verified (15), and submission procedure and deadline verified (10). Each checklist category awards proportional whole points rounded down. The last 10 points require both procedure and deadline verification.
 
+### Security architecture
+
+Requests pass through Helmet. The sign-in endpoints share an IP rate limit. Case routes validate the signed cookie against the server-side session, and routes for existing cases check the authenticated user's ID against the case owner. Logout revokes the session and clears the cookie.
+
+```mermaid
+flowchart LR
+    B["Browser"] -->|"Same-origin API"| H["Helmet"]
+    H --> A["OTP routes and IP rate limit"]
+    A --> C["SQLite OTP challenges<br/>Keyed SHA-256, five minutes, three attempts"]
+    A --> D["Development console or configured HTTPS delivery webhook"]
+    A -->|"Successful verification"| S["SQLite session and signed JWT"]
+    S -->|"HttpOnly, SameSite=Strict, Secure in production"| B
+    H --> R["Case routes"]
+    R --> V["Verify JWT and look up live session"]
+    V --> O["Check owner on existing cases"]
+    O --> P["Case data, originals, audit trail and deletion"]
+```
+
+Original PDFs stay on disk. Opted-in analysis sends extracted text after masking recognized Aadhaar, PAN, and phone numbers. The masking map remains in server memory. It restores identifiers in the local draft. Other personal details can remain in extracted text.
+
+```mermaid
+flowchart LR
+    U["Authenticated multipart upload"] --> M["Multer: PDF signature and 10 MB per file"]
+    M --> X["Extract page text and count"]
+    X --> L["Local originals and SQLite metadata"]
+    X -->|"Opt-in and per-user limit"| P["Mask recognized identifiers and delimit untrusted text"]
+    P --> AI["OpenAI Structured Outputs"]
+    AI --> Z["Strict Zod validation and exact-extract checks"]
+    Z --> G["SQLite checks case, filename and page count"]
+    L --> G
+    G --> W["Case analysis and locally rehydrated draft"]
+    G -->|"Unsupported source"| F["Verification required"]
+```
+
+Deletion stages the upload directory while the SQLite transaction removes the case and cascades to its linked records. A rollback restores the directory. After commit, the server purges staged files and retries an interrupted purge. Startup recovery uses SQLite to decide whether to restore or purge a staged directory.
+
+```mermaid
+flowchart LR
+    C["Owner confirms deletion"] --> S["Stage upload directory"]
+    S --> T["SQLite cascade: case, rounds, documents, objections, evidence and audit"]
+    T -->|"Rollback"| R["Restore original directory"]
+    T -->|"Commit"| P["Purge staged files"]
+    P -->|"Interruption"| A["Retry or recover on startup"]
+```
+
 ### API
 
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/health` | Check API and database availability. |
+| `POST /api/auth/request-otp` | Request a one-time code for an email address. |
+| `POST /api/auth/verify-otp` | Verify the challenge and set the session cookie. |
+| `GET /api/auth/session` | Read the current signed-in session. |
+| `POST /api/auth/logout` | Revoke the session and clear the cookie. |
+| `POST /api/auth/demo` | Create an isolated development-only judge session. |
 | `POST /api/cases/load-sample` | Seed or load the offline demo, with objections, extracts, and Replay flags. |
 | `POST /api/cases` | Upload multipart case details and PDFs, create the first round, and return the workspace data. |
 | `GET /api/cases/:caseId/documents/:documentId` | Download an original uploaded PDF associated with the case. |
+| `GET /api/cases/:caseId/audit-log` | Read timestamped actions for the owned case. |
+| `DELETE /api/cases/:caseId` | Delete the owned case and linked records. Returns `204` after file cleanup or `202` if cleanup is pending. |
 
 The current UI creates the first round for an uploaded case. Use the synthetic case to exercise multi-round Replay. Readiness checklist changes and letter edits are held in the open workspace, so export the package before leaving it.
 
