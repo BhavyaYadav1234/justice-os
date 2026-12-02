@@ -151,3 +151,26 @@ it("gives development demo logins separate identities", async () => {
   expect((await second.json()).user.id).not.toBe(user.id);
   expect((await post("/auth/request-otp", { email: user.email })).status).toBe(400);
 });
+
+it.each([
+  ["a fake PDF signature", "plain text", "is not a PDF"],
+  ["an unreadable PDF", "%PDF-1.7\n", "Could not read"],
+  ["a malformed PDF exactly 10 MB in size", "%PDF-" + " ".repeat(10 * 1024 * 1024 - 5), "Could not read"],
+  ["a PDF exceeding 10 MB by one byte", "%PDF-" + " ".repeat(10 * 1024 * 1024 - 4), "maximum of 10 MB"],
+])("returns 400 for %s before saving a case", async (_label, content, message) => {
+  const { cookie } = await signIn("uploader@example.com");
+  const form = new FormData();
+  form.append("institution", "Synthetic office");
+  form.append("desiredOutcome", "Reimbursement");
+  form.append("claimAmountPaise", "10000");
+  form.append("disputedAmountPaise", "1000");
+  form.append("rejectionDate", "2026-08-10");
+  form.append("analyze", "false");
+  form.append("kind", "rejection_notice");
+  form.append("documents", new Blob([content], { type: "application/pdf" }), "notice.pdf");
+
+  const response = await fetch(`${base}/cases`, { method: "POST", headers: { Cookie: cookie }, body: form });
+  expect(response.status).toBe(400);
+  expect((await response.json()).error).toContain(message);
+  expect(db.prepare("SELECT COUNT(*) FROM cases").pluck().get()).toBe(0);
+});

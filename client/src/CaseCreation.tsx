@@ -107,7 +107,7 @@ export function CaseCreation({ onCreated }: { onCreated: (value: CaseData) => vo
             ))}</ul>}
           </div>
           <label className="check-label full"><input type="checkbox" name="analyze" defaultChecked={false} />
-            <span>Send extracted PDF text to OpenAI for automated analysis.</span></label>
+            <span>Send extracted PDF text to OpenAI for automated analysis. JusticeOS masks recognized Aadhaar, PAN, and phone numbers first.</span></label>
           {error && <p className="error full" role="alert">{error}</p>}
           <div className="full"><button className="button primary" type="submit">
             {busy ? <LoaderCircle className="spin" size={18} /> : <FolderPlus size={18} />}

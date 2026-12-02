@@ -1,16 +1,14 @@
 import type Database from "better-sqlite3";
-import { Router, type NextFunction, type Request, type RequestHandler, type Response } from "express";
-import multer from "multer";
+import { Router, type RequestHandler } from "express";
+import { rateLimit } from "express-rate-limit";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { runRejectionPipeline, PipelineDocument } from "../ai/rejectionPipeline.js";
 import { loadSampleCase } from "../seed/sampleCase.js";
+import { pdfUpload } from "../security/pdfUpload.js";
 
-const upload = multer({
-  limits: { files: 10, fileSize: 10 * 1024 * 1024, fields: 20, parts: 32 },
-});
 const kinds = z.array(z.enum(["rejection_notice", "policy", "supporting"]));
 const claim = z.object({
   institution: z.string().trim().min(1).max(150),
@@ -23,6 +21,15 @@ const claim = z.object({
 
 export function caseRoutes(db: Database.Database, uploadsDirectory: string, requireAuth: RequestHandler) {
   const router = Router();
+  const limitAnalysis = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 5,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    keyGenerator: (request) => request.user!.id,
+    skip: (request) => request.body?.analyze !== "true" || !process.env.OPENAI_API_KEY,
+    message: { error: "Too many analysis requests. Try again later." },
+  });
   router.use(requireAuth);
   router.param("caseId", (request, response, next, caseId: string) => {
     const row = db.prepare<[string], { user_id: string | null }>(
@@ -55,7 +62,7 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, requ
     response.download(document.storage_path, document.filename);
   });
 
-  router.post("/", upload.array("documents", 10), async (request, response) => {
+  router.post("/", pdfUpload, limitAnalysis, async (request, response) => {
     const form = claim.safeParse(request.body);
     const documentKinds = kinds.safeParse(request.body?.kind === undefined ? []
       : [request.body.kind].flat());
@@ -71,24 +78,22 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, requ
     const { PDFParse } = await import("pdf-parse");
     const documents: (PipelineDocument & { filename: string; roundNumber: number })[] = [];
     for (const [index, file] of files.entries()) {
-      if (file.buffer.subarray(0, 5).toString() !== "%PDF-") {
-        response.status(400).json({ error: `${file.originalname} is not a PDF.` });
-        return;
-      }
-      const parser = new PDFParse({ data: new Uint8Array(file.buffer) });
       try {
-        const result = await parser.getText();
-        const kind = documentKinds.data[index];
-        documents.push({
-          id: String(index + 1), filename: file.originalname, kind, roundNumber: 1,
-          currentNotice: kind === "rejection_notice",
-          pages: result.pages.map((page) => ({ pageNumber: page.num, text: page.text })),
-        });
+        const parser = new PDFParse({ data: new Uint8Array(file.buffer) });
+        try {
+          const result = await parser.getText();
+          const kind = documentKinds.data[index];
+          documents.push({
+            id: String(index + 1), filename: file.originalname, kind, roundNumber: 1,
+            currentNotice: kind === "rejection_notice",
+            pages: result.pages.map((page) => ({ pageNumber: page.num, text: page.text })),
+          });
+        } finally {
+          await parser.destroy();
+        }
       } catch {
-        response.status(422).json({ error: `Could not read ${file.originalname}. Try an unlocked PDF.` });
+        response.status(400).json({ error: `Could not read ${file.originalname}. Try an unlocked PDF.` });
         return;
-      } finally {
-        await parser.destroy();
       }
     }
 
@@ -185,12 +190,5 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, requ
     }
   });
 
-  router.use((error: unknown, _request: Request, response: Response, next: NextFunction) => {
-    if (!(error instanceof multer.MulterError)) {
-      next(error);
-      return;
-    }
-    response.status(400).json({ error: "Upload up to 10 PDFs, with a maximum of 10 MB per file." });
-  });
   return router;
 }

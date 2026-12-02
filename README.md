@@ -21,7 +21,7 @@ Choose **Continue as demo judge** to sign in to a fresh development-only account
 
 1. Choose **New case**. Enter the institution, rejection notice date, claim amount, disputed amount, and desired outcome.
 2. Drop or browse for up to 10 PDFs, at most 10 MB each. Mark at least one file as a **Rejection notice**. Classify other files as supporting evidence or policy as appropriate. PDFs with selectable text work best. Scanned pages without a text layer need OCR before upload.
-3. Choose **Create case**. The server extracts text and saves the original PDFs locally. To request automated analysis, start the server with `OPENAI_API_KEY` in its environment and select **Send extracted PDF text to OpenAI for automated analysis** in the form. Without both, the uploaded documents remain available for manual review.
+3. Choose **Create case**. The server extracts text and saves the original PDFs locally. To request automated analysis, start the server with `OPENAI_API_KEY` in its environment and select **Send extracted PDF text to OpenAI for automated analysis** in the form. JusticeOS masks recognized Aadhaar, PAN, and phone numbers before sending the text. Other personal details may remain in the text. The token map stays on the server for the duration of the analysis and restores identifiers in the local appeal draft.
 
 | Environment variable | Default | Purpose |
 | --- | --- | --- |
@@ -32,8 +32,11 @@ Choose **Continue as demo judge** to sign in to a fresh development-only account
 | `JWT_SECRET` | Random per process in development | Required in production. Use a high-entropy secret of at least 32 characters. |
 | `OTP_DELIVERY_URL` | Unset | Required in production. HTTPS webhook that sends the sign-in code to the supplied email address. |
 | `OTP_DELIVERY_TOKEN` | Unset | Optional bearer token for the delivery webhook. |
+| `TRUSTED_PROXY_HOPS` | Unset | Set this only when the API is reachable through a known proxy chain of fixed length. The auth limiter otherwise uses the direct connection's IP. |
 
 The webhook receives a JSON POST with `email` and `code` and must return a 2xx response once it accepts the delivery. Host the client and API on the same HTTPS origin for production.
+
+Sign-in requests share a limit of 30 per IP every 15 minutes. OpenAI analysis requests have a separate limit of five per signed-in user every 15 minutes. Requests above either limit return HTTP 429.
 
 The SQLite migration preserves existing cases and documents. Cases created before sign-in was added have no owner and remain inaccessible through the API until an administrator verifies ownership and assigns the appropriate user ID. Each account can load its own copy of the synthetic case.
 

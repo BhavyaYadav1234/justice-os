@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import { createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { json, Router, type CookieOptions, type Request, type RequestHandler, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 
 const otpLifetime = 5 * 60 * 1000;
@@ -137,6 +138,13 @@ export function createAuth(db: Database.Database, options: AuthOptions) {
   });
 
   const router = Router();
+  const limitAuth = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: { error: "Too many sign-in requests. Try again later." },
+  });
   router.use((request, response, next) => {
     response.set("Cache-Control", "no-store");
     if (request.method === "POST" && (request.get("Sec-Fetch-Site") === "cross-site" ||
@@ -151,7 +159,7 @@ export function createAuth(db: Database.Database, options: AuthOptions) {
     response.json({ user: sessionUser(request) ?? null, development: options.development });
   });
 
-  router.post("/request-otp", async (request, response) => {
+  router.post("/request-otp", limitAuth, async (request, response) => {
     const input = emailInput.safeParse(request.body);
     if (!input.success || input.data.email.endsWith(demoDomain)) {
       response.status(400).json({ error: "Enter a valid email address." });
@@ -176,7 +184,7 @@ export function createAuth(db: Database.Database, options: AuthOptions) {
     response.status(202).json({ challengeId: id });
   });
 
-  router.post("/verify-otp", (request, response) => {
+  router.post("/verify-otp", limitAuth, (request, response) => {
     const input = verificationInput.safeParse(request.body);
     if (!input.success) {
       response.status(400).json({ error: "Enter the six-digit code." });
@@ -200,7 +208,7 @@ export function createAuth(db: Database.Database, options: AuthOptions) {
   });
 
   if (options.development) {
-    router.post("/demo", (_request, response) => {
+    router.post("/demo", limitAuth, (_request, response) => {
       const user = findOrCreateUser(`judge-${randomUUID()}${demoDomain}`);
       sendSession(response, user, createSession(user));
     });

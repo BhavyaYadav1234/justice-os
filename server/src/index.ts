@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
 import express from "express";
+import helmet from "helmet";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -50,6 +51,10 @@ const { router: authRoutes, requireAuth } = createAuth(db, {
 });
 
 const app = express();
+if (process.env.TRUSTED_PROXY_HOPS !== undefined) {
+  app.set("trust proxy", z.coerce.number().int().nonnegative().parse(process.env.TRUSTED_PROXY_HOPS));
+}
+app.use(helmet({ strictTransportSecurity: development ? false : undefined }));
 app.get("/api/health", (_request, response) => {
   db.prepare("SELECT 1").get();
   response.json({ status: "ok" });
