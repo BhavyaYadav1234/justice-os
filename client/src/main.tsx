@@ -70,7 +70,7 @@ function App() {
         <CaseCreation onCreated={openCase} />
       </main>
     )}
-    <footer className="content site-footer"><Scale size={16} /><span>JusticeOS</span><span>Drafts require human review</span></footer>
+    <footer className="content site-footer"><Scale size={16} /><span>JusticeOS</span></footer>
   </>;
 }
 

@@ -1,4 +1,4 @@
-import { Download, FileCheck2, X } from "lucide-react";
+import { Download, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { dateLabel, money, type CaseData } from "./caseData";
 
@@ -72,7 +72,7 @@ async function downloadPackage(data: CaseData, letter: string) {
   }
   pdf.setProperties({ title: `JusticeOS Resolution Package - ${data.id}` });
   write("JusticeOS Resolution Package", 21, true);
-  write(`${data.id}${data.isSynthetic ? " | Synthetic demo" : ""} | Draft for human review`);
+  write(`${data.id}${data.isSynthetic ? " | Synthetic demo" : ""}`);
   write("Appeal letter", 15, true);
   write(letter);
   write("Evidence index", 15, true);
@@ -98,7 +98,6 @@ export function ResolutionDrawer({ data, letter, setLetter, onClose }: {
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
   return <Modal title="Resolution package" onClose={onClose} drawer>
-    <p className="drawer-notice"><FileCheck2 size={17} /> Draft for human review</p>
     <div className="drawer-tabs" aria-label="Package sections">
       {["Appeal letter", "Evidence index", "Chronology"].map((name) =>
         <button type="button" key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}
