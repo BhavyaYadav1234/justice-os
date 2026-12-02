@@ -8,6 +8,8 @@ import { z } from "zod";
 import type { runRejectionPipeline, PipelineDocument } from "../ai/rejectionPipeline.js";
 import { loadSampleCase } from "../seed/sampleCase.js";
 import { pdfUpload } from "../security/pdfUpload.js";
+import { parseCalendarDate } from "../engines/chronologyValidator.js";
+import { createGroundingGuard, VERIFICATION_REQUIRED, type Citation } from "../engines/groundingGuard.js";
 
 const kinds = z.array(z.enum(["rejection_notice", "policy", "supporting"]));
 const claim = z.object({
@@ -15,7 +17,7 @@ const claim = z.object({
   desiredOutcome: z.string().trim().min(1).max(500),
   claimAmountPaise: z.coerce.number().int().positive(),
   disputedAmountPaise: z.coerce.number().int().nonnegative(),
-  rejectionDate: z.iso.date(),
+  rejectionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((date) => parseCalendarDate(date) !== null),
   analyze: z.enum(["true", "false"]),
 });
 
@@ -76,7 +78,7 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, requ
 
     const details = form.data;
     const { PDFParse } = await import("pdf-parse");
-    const documents: (PipelineDocument & { filename: string; roundNumber: number })[] = [];
+    const documents: (PipelineDocument & { filename: string; roundNumber: number; pageCount: number })[] = [];
     for (const [index, file] of files.entries()) {
       try {
         const parser = new PDFParse({ data: new Uint8Array(file.buffer) });
@@ -84,7 +86,7 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, requ
           const result = await parser.getText();
           const kind = documentKinds.data[index];
           documents.push({
-            id: String(index + 1), filename: file.originalname, kind, roundNumber: 1,
+            id: String(index + 1), filename: file.originalname, kind, roundNumber: 1, pageCount: result.total,
             currentNotice: kind === "rejection_notice",
             pages: result.pages.map((page) => ({ pageNumber: page.num, text: page.text })),
           });
@@ -109,8 +111,8 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, requ
             approvedPaise: details.claimAmountPaise - details.disputedAmountPaise,
           },
         });
-        analysisMessage = analysis.objections.length ? ""
-          : "No objection extracts were identified. Review the original notice.";
+        analysisMessage = analysis.sourceVerification ??
+          (analysis.objections.length ? "" : "No objection extracts were identified. Review the original notice.");
       } catch {
         analysisMessage = "Automated analysis could not complete. Your documents are available for review.";
       }
@@ -138,19 +140,37 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, requ
 
         const savedDocuments = documents.map((document, index) => {
           const saved = db.prepare(`
-            INSERT INTO documents (case_id, rejection_round_id, kind, filename, storage_path)
-            VALUES (?, ?, ?, ?, ?)
-          `).run(id, roundId, document.kind, document.filename, paths[index]);
+            INSERT INTO documents (case_id, rejection_round_id, kind, filename, storage_path, page_count)
+            VALUES (?, ?, ?, ?, ?, ?)
+          `).run(id, roundId, document.kind, document.filename, paths[index], document.pageCount);
           const savedId = String(saved.lastInsertRowid);
           return { ...document, id: savedId, pdfUrl: `/api/cases/${id}/documents/${savedId}` };
         });
-        const remapCitation = (source: { documentId: string; pageNumber: number; extract: string }) => ({
-          ...source, documentId: savedDocuments[Number(source.documentId) - 1].id,
+        const uploads = new Map(documents.map((document, index) => [document.id, savedDocuments[index]]));
+        const remapCitation = (source: Citation) => ({
+          ...source, documentId: uploads.get(source.documentId)!.id,
         });
+        if (analysis) {
+          const result = analysis;
+          const guard = createGroundingGuard(db, id);
+          const grounded = (source: Citation, allowedKinds: readonly string[]) => {
+            const document = uploads.get(source.documentId);
+            return document !== undefined && guard(remapCitation(source), {
+              filename: document.filename, pages: result.getGroundingPages(source.documentId),
+            }, allowedKinds) === "Verified";
+          };
+          if (!result.objections.every(({ notice }) => grounded(notice, ["rejection_notice"])) ||
+              !result.evidenceMappings.every(({ source }) => grounded(source, ["supporting"])) ||
+              !result.policyFindings.every(({ rule }) => !rule || grounded(rule, ["policy"])) ||
+              !result.contradictions.every(({ source }) => grounded(source, ["supporting", "rejection_notice"]))) {
+            analysis = undefined;
+            analysisMessage = VERIFICATION_REQUIRED;
+          }
+        }
         const objectionIds = new Map<string, number>();
         const objections = analysis?.objections.map((item) => {
           const finding = analysis?.policyFindings.find((policy) => policy.objectionKey === item.objectionKey);
-          const ruleVerification = finding?.status ?? "Verification required";
+          const ruleVerification = finding?.status ?? VERIFICATION_REQUIRED;
           const saved = db.prepare(`
             INSERT INTO objections (case_id, rejection_round_id, objection_key, category, description, rule_verification)
             VALUES (?, ?, ?, ?, ?, ?)

@@ -3,7 +3,10 @@ import { zodResponseFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { createPiiRedactor } from "../security/piiRedactor.js";
 
-export const VERIFICATION_REQUIRED = "Verification required";
+import { reconcileFinances, type FinancialReconciliationInput } from "../engines/financialReconciler.js";
+import { hasGroundedExtract, VERIFICATION_REQUIRED } from "../engines/groundingGuard.js";
+
+export { VERIFICATION_REQUIRED } from "../engines/groundingGuard.js";
 
 const categories = z.enum([
   "Missing documentation",
@@ -69,7 +72,7 @@ export interface PipelineDocument {
 
 export interface RejectionPipelineInput {
   documents: readonly PipelineDocument[];
-  amounts?: { claimedPaise: number; approvedPaise: number };
+  amounts?: FinancialReconciliationInput;
 }
 
 const requests = {
@@ -101,11 +104,7 @@ export async function runRejectionPipeline(
 
   function grounded(source: Citation, allowed: (document: PipelineDocument) => boolean) {
     const document = documentsById.get(source.documentId);
-    return document !== undefined && allowed(document)
-      && source.extract.trim().length > 0 && source.pageNumber > 0
-      && document.pages.some((page) =>
-        page.pageNumber === source.pageNumber && page.text.includes(source.extract),
-      );
+    return document !== undefined && allowed(document) && hasGroundedExtract(source, document.pages);
   }
 
   async function runStage<S extends z.ZodType>(
@@ -134,7 +133,7 @@ Do not calculate or compare dates or amounts. All results require human review.`
   }
 
   const financialComparison = input.amounts
-    ? compareClaimAmounts(input.amounts)
+    ? reconcileFinances(input.amounts)
     : null;
   const currentNotices = documents.filter(
     (document) => document.kind === "rejection_notice" && document.currentNotice === true,
@@ -157,21 +156,23 @@ Do not calculate or compare dates or amounts. All results require human review.`
   const evidence = await runStage("evidence_mapper",
     "Map each ground to any supporting document that directly addresses it. Omit unsupported mappings.",
     evidenceSchema, { objections, documents: supportingDocuments });
-  const evidenceMappings = evidence.mappings.filter((mapping) =>
-    objectionsByKey.has(mapping.objectionKey) && grounded(mapping.source, (d) => d.kind === "supporting"),
-  );
+  const ungroundedKeys = new Set<string>();
+  function verifySources<T extends { objectionKey: string; source: Citation }>(
+    entries: T[], allowed: (document: PipelineDocument) => boolean,
+  ) {
+    return entries.filter(({ objectionKey, source }) => {
+      if (objectionsByKey.has(objectionKey) && grounded(source, allowed)) return true;
+      ungroundedKeys.add(objectionKey);
+      return false;
+    });
+  }
+
+  const evidenceMappings = verifySources(evidence.mappings, (d) => d.kind === "supporting");
 
   const policyDocuments = documents.filter((document) => document.kind === "policy");
   const policy = await runStage("policy_verifier",
     "Find one explicit applicable requirement for each ground in the supplied policy documents. Return null for unclear or absent requirements. A notice's assertion does not verify a rule.",
     policySchema, { objections, documents: policyDocuments });
-  const policyFindings = objections.map(({ objectionKey }) => {
-    const candidates = policy.findings.filter((finding) => finding.objectionKey === objectionKey);
-    const rule = candidates.length === 1 ? candidates[0].rule : null;
-    return rule && grounded(rule, (d) => d.kind === "policy")
-      ? { objectionKey, status: "Verified" as const, rule }
-      : { objectionKey, status: VERIFICATION_REQUIRED, rule: null };
-  });
 
   const contradictionDocuments = documents.filter((document) =>
     document.kind === "supporting" || (document.kind === "rejection_notice" && !document.currentNotice),
@@ -179,10 +180,17 @@ Do not calculate or compare dates or amounts. All results require human review.`
   const comparison = await runStage("contradiction_analyst",
     "Identify qualitative conflicts between current grounds and supporting evidence or prior rejection notices. Cite the opposing passage and omit uncertain findings. Leave financial and date comparisons to the application.",
     contradictionSchema, { objections, documents: contradictionDocuments });
-  const contradictions = comparison.contradictions.filter((finding) =>
-    objectionsByKey.has(finding.objectionKey) && grounded(finding.source, (d) =>
-      d.kind === "supporting" || (d.kind === "rejection_notice" && !d.currentNotice)),
+  const contradictions = verifySources(comparison.contradictions, (d) =>
+    d.kind === "supporting" || (d.kind === "rejection_notice" && !d.currentNotice),
   );
+  const rejectedSources = objections.length !== analysis.objections.length || ungroundedKeys.size > 0;
+  const policyFindings = objections.map(({ objectionKey }) => {
+    const candidates = policy.findings.filter((finding) => finding.objectionKey === objectionKey);
+    const rule = candidates.length === 1 ? candidates[0].rule : null;
+    return rule && !ungroundedKeys.has(objectionKey) && grounded(rule, (d) => d.kind === "policy")
+      ? { objectionKey, status: "Verified" as const, rule }
+      : { objectionKey, status: VERIFICATION_REQUIRED, rule: null };
+  });
 
   const draft = await runStage("appeal_drafter",
     "Plan a formal appeal by ordering the grounds and choosing a request for each. Include every ground exactly once. Request clarification for unverified rules.",
@@ -209,26 +217,19 @@ Do not calculate or compare dates or amounts. All results require human review.`
     "Dear Reviewing Officer,",
     "I request a review of the reimbursement determination and a written response to the grounds below.",
     ...sections,
+    ...(rejectedSources ? [VERIFICATION_REQUIRED] : []),
     "Sincerely,\n[Claimant name]",
   ].join("\n\n");
 
   return {
     objections, evidenceMappings, policyFindings, contradictions, financialComparison,
     appealDraft: redactor.rehydrate(appealDraft),
+    sourceVerification: rejectedSources ? VERIFICATION_REQUIRED : null,
+    getGroundingPages: (id: string) => documentsById.get(id)?.pages ?? [],
     requiresHumanReview: true as const,
   };
 }
 
 function formatCitation(source: Citation): string {
   return `“${source.extract}” (${source.documentId}, p. ${source.pageNumber})`;
-}
-
-function compareClaimAmounts(amounts: NonNullable<RejectionPipelineInput["amounts"]>) {
-  const paise = z.number().int().nonnegative();
-  const { claimedPaise, approvedPaise } = z.strictObject({
-    claimedPaise: paise,
-    approvedPaise: paise,
-  }).parse(amounts);
-
-  return { claimedPaise, approvedPaise, differencePaise: claimedPaise - approvedPaise };
 }

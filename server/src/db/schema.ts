@@ -55,6 +55,7 @@ export function initializeSchema(db: Database.Database): void {
       rejection_round_id INTEGER,
       kind TEXT NOT NULL,
       filename TEXT NOT NULL,
+      page_count INTEGER CHECK (page_count > 0),
       storage_path TEXT,
       uploaded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE (case_id, id),
@@ -102,6 +103,9 @@ export function initializeSchema(db: Database.Database): void {
     `);
     if (!db.prepare("SELECT 1 FROM pragma_table_info('cases') WHERE name = 'user_id'").get()) {
       db.exec("ALTER TABLE cases ADD COLUMN user_id TEXT REFERENCES users(id)");
+    }
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('documents') WHERE name = 'page_count'").get()) {
+      db.exec("ALTER TABLE documents ADD COLUMN page_count INTEGER CHECK (page_count > 0)");
     }
   }).immediate();
 }

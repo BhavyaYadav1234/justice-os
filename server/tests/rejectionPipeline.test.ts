@@ -59,6 +59,28 @@ it("rejects malformed structured output before entering the next stage", async (
   expect(requests).toHaveLength(1);
 });
 
+it("drops unsupported objections and flags a missing evidence source even with a valid policy excerpt", async () => {
+  const objectionKey = "expenses";
+  const rule = { documentId: "policy", pageNumber: 1, extract: "Supply the original invoice." };
+  const { client } = mockClient([
+    { objections: [
+      { objectionKey, category: "Financial discrepancy", notice },
+      { objectionKey: "invented", category: "Missing documentation", notice: { ...notice, pageNumber: 2 } },
+    ] },
+    { mappings: [{ objectionKey, source: { ...invoice, documentId: "not-uploaded" } }] },
+    { findings: [{ objectionKey, rule }] },
+    { contradictions: [] },
+    { sections: [] },
+  ]);
+
+  const result = await runRejectionPipeline({ documents }, { client });
+  expect(result.objections.map((item) => item.objectionKey)).toEqual([objectionKey]);
+  expect(result.evidenceMappings).toEqual([]);
+  expect(result.policyFindings).toEqual([{ objectionKey, status: "Verification required", rule: null }]);
+  expect(result.sourceVerification).toBe("Verification required");
+  expect(result.appealDraft).not.toContain(rule.extract);
+});
+
 it("keeps identifiers out of every OpenAI stage and restores them only in the local draft", async () => {
   const objectionKey = "tax-record";
   const original = "PAN ABCDE1234F needs review.";
