@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import express from "express";
+import express, { type RequestHandler } from "express";
 import helmet from "helmet";
 import { initializeSchema } from "./db/schema.js";
 import { createAuth } from "./routes/auth.js";
@@ -8,7 +8,7 @@ import { caseRoutes } from "./routes/cases.js";
 export function createApp(
   db: Database.Database,
   uploadsDirectory: string,
-  auth: Parameters<typeof createAuth>[1],
+  auth: Parameters<typeof createAuth>[1] & { origin: string },
   trustedProxyHops?: number,
 ) {
   initializeSchema(db);
@@ -20,7 +20,15 @@ export function createApp(
     db.prepare("SELECT 1").get();
     response.json({ status: "ok" });
   });
-  app.use("/api/auth", authRoutes);
-  app.use("/api/cases", caseRoutes(db, uploadsDirectory, requireAuth));
+  const requireSameOrigin: RequestHandler = (request, response, next) => {
+    response.set("Cache-Control", "no-store");
+    if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && request.get("Origin") !== auth.origin) {
+      response.status(403).json({ error: "Send a same-origin request." });
+      return;
+    }
+    next();
+  };
+  app.use("/api/auth", requireSameOrigin, authRoutes);
+  app.use("/api/cases", requireAuth, requireSameOrigin, caseRoutes(db, uploadsDirectory));
   return app;
 }

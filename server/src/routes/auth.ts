@@ -9,8 +9,9 @@ const sessionLifetime = 8 * 60 * 60 * 1000;
 const cookieName = "justiceos_session";
 const jwtHeader = Buffer.from('{"alg":"HS256","typ":"JWT"}').toString("base64url");
 const demoDomain = "@judge.invalid";
-const emailInput = z.object({ email: z.string().trim().max(254).email().toLowerCase() });
-const verificationInput = z.object({
+const emptyBody = z.strictObject({});
+const emailInput = z.strictObject({ email: z.string().trim().max(254).email().toLowerCase() });
+const verificationInput = z.strictObject({
   challengeId: z.uuid(),
   code: z.string().regex(/^\d{6}$/),
 });
@@ -146,10 +147,8 @@ export function createAuth(db: Database.Database, options: AuthOptions) {
     message: { error: "Too many sign-in requests. Try again later." },
   });
   router.use((request, response, next) => {
-    response.set("Cache-Control", "no-store");
-    if (request.method === "POST" && (request.get("Sec-Fetch-Site") === "cross-site" ||
-      !request.is("application/json"))) {
-      response.status(415).json({ error: "Send a same-origin JSON request." });
+    if (request.method === "POST" && !request.is("application/json")) {
+      response.status(415).json({ error: "Send a JSON request." });
       return;
     }
     next();
@@ -201,14 +200,22 @@ export function createAuth(db: Database.Database, options: AuthOptions) {
     sendSession(response, result.user, result.token);
   });
 
-  router.post("/logout", (request, response) => {
+  const requireEmptyBody: RequestHandler = (request, response, next) => {
+    if (!emptyBody.safeParse(request.body).success) {
+      response.status(400).json({ error: "Send an empty JSON object." });
+      return;
+    }
+    next();
+  };
+
+  router.post("/logout", requireEmptyBody, (request, response) => {
     const session = readSession(request);
     if (session) db.prepare("DELETE FROM auth_sessions WHERE id = ? AND user_id = ?").run(session.jti, session.sub);
     response.clearCookie(cookieName, cookieOptions).sendStatus(204);
   });
 
   if (options.development) {
-    router.post("/demo", limitAuth, (_request, response) => {
+    router.post("/demo", limitAuth, requireEmptyBody, (_request, response) => {
       const user = findOrCreateUser(`judge-${randomUUID()}${demoDomain}`);
       sendSession(response, user, createSession(user));
     });

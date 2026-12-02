@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { Router, type RequestHandler } from "express";
+import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -23,7 +23,7 @@ const claim = z.object({
   analyze: z.enum(["true", "false"]),
 });
 
-export function caseRoutes(db: Database.Database, uploadsDirectory: string, requireAuth: RequestHandler) {
+export function caseRoutes(db: Database.Database, uploadsDirectory: string) {
   const router = Router();
   const deleteCase = createCaseDeletion(db, uploadsDirectory);
   const limitAnalysis = rateLimit({
@@ -35,17 +35,12 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, requ
     skip: (request) => request.body?.analyze !== "true" || !process.env.OPENAI_API_KEY,
     message: { error: "Too many analysis requests. Try again later." },
   });
-  router.use(requireAuth);
   router.param("caseId", (request, response, next, caseId: string) => {
     const row = db.prepare<[string], { user_id: string | null }>(
       "SELECT user_id FROM cases WHERE id = ?",
     ).get(caseId);
-    if (!row) {
+    if (!row || row.user_id !== request.user!.id) {
       response.sendStatus(404);
-      return;
-    }
-    if (row.user_id !== request.user!.id) {
-      response.sendStatus(403);
       return;
     }
     next();

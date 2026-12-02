@@ -11,6 +11,9 @@ const port = z.coerce.number().int().min(1).max(65535).parse(process.env.PORT ??
 const databasePath = process.env.DATABASE_PATH ??
   fileURLToPath(new URL("../data/justice-os.sqlite", import.meta.url));
 const development = !process.env.NODE_ENV || process.env.NODE_ENV === "development";
+const origin = z.url({ protocol: development ? /^https?$/ : /^https$/ })
+  .transform((url) => new URL(url).origin)
+  .parse(process.env.APP_ORIGIN ?? (development ? "http://localhost:5173" : undefined));
 const secret = development
   ? process.env.JWT_SECRET || randomBytes(32)
   : z.string().min(32).parse(process.env.JWT_SECRET);
@@ -28,6 +31,7 @@ const trustedProxyHops = process.env.TRUSTED_PROXY_HOPS === undefined ? undefine
   : z.coerce.number().int().nonnegative().parse(process.env.TRUSTED_PROXY_HOPS);
 const app = createApp(db, uploadsDirectory, {
   secret,
+  origin,
   development,
   async deliverCode(email, code) {
     if (!webhook) {

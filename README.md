@@ -15,7 +15,7 @@ npm run dev
 
 Open **http://localhost:5173**. The root dev command starts Vite and Express together. Vite proxies `/api` requests to Express on port `3001`. Enter your email and read the six-digit sign-in code in the Express terminal. The code expires in five minutes and locks after three failed attempts. Each email can request a new code once the previous five-minute window ends.
 
-Choose **Continue as demo judge** to sign in to a fresh development-only account, then choose **Load Demo Case (JOS-2026-001)** to try the workflow without an API key or uploads.
+Choose **Demo Judge Quick-Login** to sign in to a fresh development-only account, then choose **Load Demo Case (JOS-2026-001)** to try the workflow without an API key or uploads.
 
 ### Analyze your own PDFs
 
@@ -29,6 +29,7 @@ Choose **Continue as demo judge** to sign in to a fresh development-only account
 | `DATABASE_PATH` | `server/data/justice-os.sqlite` | SQLite file. Uploaded originals live in the adjacent `justice-os-uploads/` directory. Use `:memory:` for a temporary database when testing. |
 | `OPENAI_API_KEY` | Unset | Optional server-side key for opted-in analysis. Supply it in the process environment and keep it out of client code and Git. |
 | `NODE_ENV` | Development when unset | Set to `production` for deployments. Production serves authentication cookies over HTTPS and delivers codes through the configured webhook. |
+| `APP_ORIGIN` | `http://localhost:5173` in development | Browser origin allowed to make API mutations. Required in production as an HTTPS origin. Set it in development if opening the app at a different origin. |
 | `JWT_SECRET` | Random per process in development | Required in production. Use a high-entropy secret of at least 32 characters. |
 | `OTP_DELIVERY_URL` | Unset | Required in production. HTTPS webhook that sends the sign-in code to the supplied email address. |
 | `OTP_DELIVERY_TOKEN` | Unset | Optional bearer token for the delivery webhook. |
@@ -118,7 +119,7 @@ The readiness score consists of required documents (30), rejection grounds addre
 
 ### Security architecture
 
-Requests pass through Helmet. The sign-in endpoints share an IP rate limit. Case routes validate the signed cookie against the server-side session, and routes for existing cases check the authenticated user's ID against the case owner. Logout revokes the session and clears the cookie.
+Requests pass through Helmet. The sign-in endpoints share an IP rate limit. Mutation routes require the configured browser origin. Case routes validate the signed cookie against the server-side session, and routes for existing cases check the authenticated user's ID against the case owner. Missing and foreign cases return the same 404. Logout revokes the session and clears the cookie.
 
 ```mermaid
 flowchart LR

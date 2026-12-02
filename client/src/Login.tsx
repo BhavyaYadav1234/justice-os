@@ -47,7 +47,7 @@ export function Login({ development, onLogin }: {
         const { user } = await authRequest<{ user: SessionUser }>("verify-otp", { challengeId, code });
         onLogin(user);
       } else {
-        const challenge = await authRequest<{ challengeId: string }>("request-otp", { email });
+        const challenge = await authRequest<{ challengeId: string }>("request-otp", { email: email.trim() });
         setChallengeId(challenge.challengeId);
       }
     });
@@ -92,7 +92,7 @@ export function Login({ development, onLogin }: {
           <button className="button secondary" disabled={busy} type="button" onClick={() => void run(async () => {
             const { user } = await authRequest<{ user: SessionUser }>("demo", {});
             onLogin(user);
-          })}><KeyRound size={17} />Continue as demo judge</button>
+          })}><KeyRound size={17} />Demo Judge Quick-Login</button>
         </div>
       )}
     </section>

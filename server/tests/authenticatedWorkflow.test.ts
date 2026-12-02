@@ -14,6 +14,7 @@ let root: string;
 let uploads: string;
 let db: Database.Database;
 let app: ReturnType<typeof createApp>;
+const origin = "http://localhost:5173";
 const deliveredCodes = new Map<string, string>();
 
 beforeEach(async () => {
@@ -23,6 +24,7 @@ beforeEach(async () => {
   deliveredCodes.clear();
   app = createApp(db, uploads, {
     development: true,
+    origin,
     secret: "local-integration-tests-only-signing-secret",
     deliverCode(email, code) { deliveredCodes.set(email, code); },
   });
@@ -34,7 +36,7 @@ afterEach(async () => {
 });
 
 async function otpLogin(email: string) {
-  const agent = request.agent(app);
+  const agent = request.agent(app).set("Origin", origin);
   const issued = await agent.post("/api/auth/request-otp").send({ email }).expect(202);
   expect(issued.body).toEqual({ challengeId: expect.any(String) });
   const code = deliveredCodes.get(email);
@@ -97,9 +99,9 @@ it("signs in, creates a PDF case, computes readiness from API data, replays thre
   expect(score(created).score).toBe(10);
 
   const uploadedPath = `/api/cases/${created.id}`;
-  await other.get(created.documents[0].pdfUrl).expect(403);
-  await other.get(`${uploadedPath}/audit-log`).expect(403);
-  await other.delete(uploadedPath).expect(403);
+  await other.get(created.documents[0].pdfUrl).expect(404);
+  await other.get(`${uploadedPath}/audit-log`).expect(404);
+  await other.delete(uploadedPath).expect(404);
   const original = await agent.get(created.documents[0].pdfUrl).expect("Content-Type", /application\/pdf/).expect(200);
   expect(original.body).toEqual(pdf);
   const { body: audit } = await agent.get(`${uploadedPath}/audit-log`).expect(200);

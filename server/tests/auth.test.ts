@@ -1,37 +1,32 @@
 import Database from "better-sqlite3";
-import express from "express";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { initializeSchema } from "../src/db/schema.js";
-import { createAuth } from "../src/routes/auth.js";
-import { caseRoutes } from "../src/routes/cases.js";
+import { createApp } from "../src/app.js";
 
 let db: Database.Database;
 let server: Server;
 let base: string;
 let directory: string;
 let now: number;
+const origin = "http://localhost:5173";
 const codes = new Map<string, string>();
 
 beforeEach(async () => {
   db = new Database(":memory:");
-  initializeSchema(db);
   now = Date.now();
   codes.clear();
   directory = await mkdtemp(join(tmpdir(), "justice-os-auth-"));
-  const { router, requireAuth } = createAuth(db, {
+  const app = createApp(db, directory, {
+    origin,
     secret: "a-test-signing-secret-with-32-characters",
     development: true,
     now: () => now,
     deliverCode(email, code) { codes.set(email, code); },
   });
-  const app = express();
-  app.use("/api/auth", router);
-  app.use("/api/cases", caseRoutes(db, directory, requireAuth));
   server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
@@ -50,7 +45,7 @@ afterEach(async () => {
 function post(path: string, body: object, cookie?: string) {
   return fetch(base + path, {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}) },
+    headers: { Origin: origin, "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}) },
     body: JSON.stringify(body),
   });
 }
@@ -127,7 +122,7 @@ it("isolates case documents and gives each user an owned synthetic case", async 
   `).run(path).lastInsertRowid;
   const documentUrl = `${base}/cases/private-case/documents/${document}`;
   expect((await fetch(documentUrl)).status).toBe(401);
-  expect((await fetch(documentUrl, { headers: { Cookie: bob.cookie } })).status).toBe(403);
+  expect((await fetch(documentUrl, { headers: { Cookie: bob.cookie } })).status).toBe(404);
   const allowed = await fetch(documentUrl, { headers: { Cookie: alice.cookie } });
   expect(allowed.status).toBe(200);
   expect(await allowed.text()).toContain("Private case contents");
@@ -169,7 +164,7 @@ it.each([
   form.append("kind", "rejection_notice");
   form.append("documents", new Blob([content], { type: "application/pdf" }), "notice.pdf");
 
-  const response = await fetch(`${base}/cases`, { method: "POST", headers: { Cookie: cookie }, body: form });
+  const response = await fetch(`${base}/cases`, { method: "POST", headers: { Cookie: cookie, Origin: origin }, body: form });
   expect(response.status).toBe(400);
   expect((await response.json()).error).toContain(message);
   expect(db.prepare("SELECT COUNT(*) FROM cases").pluck().get()).toBe(0);
@@ -189,12 +184,12 @@ it("restricts the audit trail and cascades owned case deletion to linked records
     INSERT INTO documents (case_id, kind, filename, storage_path) VALUES (?, 'supporting', 'proof.pdf', ?)
   `).run(id, pdfPath).lastInsertRowid;
 
-  const owner = { Cookie: alice.cookie };
-  const other = { Cookie: bob.cookie };
+  const owner = { Cookie: alice.cookie, Origin: origin };
+  const other = { Cookie: bob.cookie, Origin: origin };
   const url = `${base}/cases/${id}`;
   expect((await fetch(`${url}/audit-log`)).status).toBe(401);
-  expect((await fetch(`${url}/audit-log`, { headers: other })).status).toBe(403);
-  expect((await fetch(url, { method: "DELETE", headers: other })).status).toBe(403);
+  expect((await fetch(`${url}/audit-log`, { headers: other })).status).toBe(404);
+  expect((await fetch(url, { method: "DELETE", headers: other })).status).toBe(404);
 
   const download = await fetch(`${url}/documents/${documentId}`, { headers: owner });
   expect(await download.text()).toBe("fake test document");
@@ -211,4 +206,25 @@ it("restricts the audit trail and cascades owned case deletion to linked records
   for (const table of ["cases", "documents", "rejection_rounds", "objections", "evidence_mappings", "audit_logs"]) {
     expect(db.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get()).toBe(0);
   }
+});
+
+it("rejects mutations with a missing or foreign origin before issuing an OTP or writing a case", async () => {
+  const { cookie } = await signIn("owner@example.com");
+  for (const invalidOrigin of [undefined, "http://localhost:5174"]) {
+    const headers = invalidOrigin ? { Origin: invalidOrigin } : undefined;
+    const otp = await fetch(base + "/auth/request-otp", {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "blocked@example.com" }),
+    });
+    expect(otp.status).toBe(403);
+    expect(otp.headers.get("cache-control")).toBe("no-store");
+    const sample = await fetch(base + "/cases/load-sample", {
+      method: "POST",
+      headers: { ...headers, Cookie: cookie },
+    });
+    expect(sample.status).toBe(403);
+  }
+  expect(codes.has("blocked@example.com")).toBe(false);
+  expect(db.prepare("SELECT COUNT(*) FROM cases").pluck().get()).toBe(0);
 });
