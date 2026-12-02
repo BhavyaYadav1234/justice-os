@@ -26,6 +26,14 @@ const claim = z.object({
 export function caseRoutes(db: Database.Database, uploadsDirectory: string) {
   const router = Router();
   const deleteCase = createCaseDeletion(db, uploadsDirectory);
+  const limitUploads = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    keyGenerator: (request) => request.user!.id,
+    message: { error: "Too many upload requests. Try again later." },
+  });
   const limitAnalysis = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 5,
@@ -95,7 +103,7 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string) {
     });
   });
 
-  router.post("/", pdfUpload, limitAnalysis, async (request, response) => {
+  router.post("/", limitUploads, pdfUpload, limitAnalysis, async (request, response) => {
     const form = claim.safeParse(request.body);
     const documentKinds = kinds.safeParse(request.body?.kind === undefined ? []
       : [request.body.kind].flat());

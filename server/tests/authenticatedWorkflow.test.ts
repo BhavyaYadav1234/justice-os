@@ -146,12 +146,12 @@ it("signs in, creates a PDF case, computes readiness from API data, replays thre
 }, 15_000);
 
 it.each([
-  ["spoofed PDF", Buffer.from("This is plain text."), /is not a PDF/],
-  ["unreadable PDF", Buffer.from("%PDF-1.7\n"), /Could not read/],
-  ["oversized PDF", Buffer.concat([Buffer.from("%PDF-"), Buffer.alloc(10 * 1024 * 1024 - 4)]), /10 MB/],
-])("rejects a %s without saving records or files", async (_label, pdf, message) => {
+  ["spoofed PDF", Buffer.from("This is plain text."), 415, /is not a PDF/],
+  ["unreadable PDF", Buffer.from("%PDF-1.7\n"), 400, /Could not read/],
+  ["oversized PDF", Buffer.concat([Buffer.from("%PDF-"), Buffer.alloc(10 * 1024 * 1024 - 4)]), 413, /10 MB/],
+])("rejects a %s without saving records or files", async (_label, pdf, status, message) => {
   const { agent } = await otpLogin("uploads@example.test");
-  const { body } = await upload(agent, pdf).expect(400);
+  const { body } = await upload(agent, pdf).expect(status);
   expect(body.error).toMatch(message);
   expect(db.prepare("SELECT COUNT(*) FROM cases").pluck().get()).toBe(0);
   expect(db.prepare("SELECT COUNT(*) FROM audit_logs").pluck().get()).toBe(0);

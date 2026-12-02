@@ -37,7 +37,7 @@ Choose **Demo Judge Quick-Login** to sign in to a fresh development-only account
 
 The webhook receives a JSON POST with `email` and `code` and must return a 2xx response once it accepts the delivery. Host the client and API on the same HTTPS origin for production.
 
-Sign-in requests share a limit of 30 per IP every 15 minutes. OpenAI analysis requests have a separate limit of five per signed-in user every 15 minutes. Requests above either limit return HTTP 429.
+Sign-in requests share a limit of 30 per IP every 15 minutes. Case uploads are limited to 10 requests per signed-in user every 15 minutes, before multipart processing. OpenAI analysis requests have a separate limit of five per signed-in user every 15 minutes. Requests above either limit return HTTP 429.
 
 The SQLite migration preserves existing cases and documents. Cases created before sign-in was added have no owner and remain inaccessible through the API until an administrator verifies ownership and assigns the appropriate user ID. Each account can load its own copy of the synthetic case.
 

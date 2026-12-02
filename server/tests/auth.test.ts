@@ -148,11 +148,11 @@ it("gives development demo logins separate identities", async () => {
 });
 
 it.each([
-  ["a fake PDF signature", "plain text", "is not a PDF"],
-  ["an unreadable PDF", "%PDF-1.7\n", "Could not read"],
-  ["a malformed PDF exactly 10 MB in size", "%PDF-" + " ".repeat(10 * 1024 * 1024 - 5), "Could not read"],
-  ["a PDF exceeding 10 MB by one byte", "%PDF-" + " ".repeat(10 * 1024 * 1024 - 4), "maximum of 10 MB"],
-])("returns 400 for %s before saving a case", async (_label, content, message) => {
+  ["a fake PDF signature", "plain text", 415, "is not a PDF"],
+  ["an unreadable PDF", "%PDF-1.7\n", 400, "Could not read"],
+  ["a malformed PDF exactly 10 MB in size", "%PDF-" + " ".repeat(10 * 1024 * 1024 - 5), 400, "Could not read"],
+  ["a PDF exceeding 10 MB by one byte", "%PDF-" + " ".repeat(10 * 1024 * 1024 - 4), 413, "maximum of 10 MB"],
+])("rejects %s before saving a case", async (_label, content, status, message) => {
   const { cookie } = await signIn("uploader@example.com");
   const form = new FormData();
   form.append("institution", "Synthetic office");
@@ -165,7 +165,7 @@ it.each([
   form.append("documents", new Blob([content], { type: "application/pdf" }), "notice.pdf");
 
   const response = await fetch(`${base}/cases`, { method: "POST", headers: { Cookie: cookie, Origin: origin }, body: form });
-  expect(response.status).toBe(400);
+  expect(response.status).toBe(status);
   expect((await response.json()).error).toContain(message);
   expect(db.prepare("SELECT COUNT(*) FROM cases").pluck().get()).toBe(0);
 });
@@ -227,4 +227,19 @@ it("rejects mutations with a missing or foreign origin before issuing an OTP or 
   }
   expect(codes.has("blocked@example.com")).toBe(false);
   expect(db.prepare("SELECT COUNT(*) FROM cases").pluck().get()).toBe(0);
+});
+
+it("rate limits uploads before Multer even when OpenAI analysis is not requested", async () => {
+  const { cookie } = await signIn("upload-limit@example.com");
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const response = await post("/cases", {}, cookie);
+    expect(response.status).toBe(415);
+  }
+  const blocked = await post("/cases", {}, cookie);
+  expect(blocked.status).toBe(429);
+  expect(blocked.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(db.prepare("SELECT COUNT(*) FROM cases").pluck().get()).toBe(0);
+
+  const other = await signIn("other-uploader@example.com");
+  expect((await post("/cases", {}, other.cookie)).status).toBe(415);
 });

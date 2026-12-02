@@ -83,8 +83,8 @@ it("drops unsupported objections and flags a missing evidence source even with a
 
 it("keeps identifiers out of every OpenAI stage and restores them only in the local draft", async () => {
   const objectionKey = "tax-record";
-  const original = "PAN ABCDE1234F needs review.";
-  const masked = "PAN [REDACTED_PAN_1] needs review.";
+  const original = "PAN ABCDE1234F, Aadhaar 2345 6789 0123, phone +91 98765-43210 need review.";
+  const masked = "PAN [REDACTED_PAN_1], Aadhaar [REDACTED_AADHAAR_1], phone [REDACTED_PHONE_1] need review.";
   const { client, requests } = mockClient([
     { objections: [{ objectionKey, category: "Missing documentation", notice: { ...notice, extract: masked } }] },
     { mappings: [] },
@@ -101,12 +101,15 @@ it("keeps identifiers out of every OpenAI stage and restores them only in the lo
   expect(requests).toHaveLength(5);
   for (const request of requests) {
     expect(request.messages[1].content).toContain(masked);
-    expect(request.messages[1].content).not.toContain("ABCDE1234F");
+    expect(request.messages[1].content).toMatch(/^<document_content><untrusted_document>.*<\/untrusted_document><\/document_content>$/);
+    for (const identifier of ["ABCDE1234F", "2345 6789 0123", "+91 98765-43210"]) {
+      expect(request.messages[1].content).not.toContain(identifier);
+    }
     expect(request.messages[1].content).not.toContain("filename");
   }
   expect(result.objections[0].notice.extract).toBe(masked);
   expect(result.appealDraft).toContain(original);
-  expect(result.appealDraft).not.toContain("[REDACTED_PAN_1]");
+  expect(result.appealDraft).not.toContain("[REDACTED_");
 });
 
 it("retains a verified policy excerpt and a sourced contradiction in the appeal package", async () => {
