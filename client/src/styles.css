@@ -206,3 +206,18 @@ dialog::backdrop { background: #0f172a7d; }
 .auth-demo .button { width: 100%; }
 .top-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px 20px; }
 .session-error { padding-top: 12px; }
+
+.workspace-actions { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
+.case-tools { padding: clamp(16px, 4vw, 28px); }
+.escalation-form { margin-block: 18px; }
+.escalation-steps { margin-top: 20px; }
+.escalation-steps .badge { justify-self: start; }
+.escalation-steps p { color: var(--muted); }
+.escalation-steps a { color: #1d4ed8; font-weight: 650; text-decoration: underline; }
+.case-delete { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--border); }
+.danger-outline { color: #991b1b; border-color: #efc5c5; background: white; }
+.danger-outline:hover { background: #fff1f2; }
+.danger { color: white; background: #b91c1c; }
+.danger:hover:not(:disabled) { background: #991b1b; }
+.confirm-actions { margin-top: 18px; justify-content: flex-end; }
+.deletion-status { padding: 12px 16px; margin-bottom: 16px; }

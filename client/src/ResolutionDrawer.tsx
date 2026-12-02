@@ -2,16 +2,16 @@ import { Download, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { dateLabel, money, type CaseData } from "./caseData";
 
-export function Modal({ title, children, onClose, drawer = false }: {
-  title: string; children: ReactNode; onClose: () => void; drawer?: boolean;
+export function Modal({ title, children, onClose, drawer = false, busy = false }: {
+  title: string; children: ReactNode; onClose: () => void; drawer?: boolean; busy?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
   return <dialog ref={dialog} className={drawer ? "drawer" : "document-modal"} aria-label={title}
-    onClose={onClose}>
-    <div className="drawer-heading"><h2>{title}</h2><button className="icon-button" type="button"
+    onClose={onClose} onCancel={(event) => { if (busy) event.preventDefault(); }}>
+    <div className="drawer-heading"><h2>{title}</h2><button className="icon-button" type="button" disabled={busy}
       aria-label="Close" onClick={onClose}><X size={22} /></button></div>
     {children}
   </dialog>;

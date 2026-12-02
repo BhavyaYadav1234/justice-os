@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import express from "express";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -173,4 +173,42 @@ it.each([
   expect(response.status).toBe(400);
   expect((await response.json()).error).toContain(message);
   expect(db.prepare("SELECT COUNT(*) FROM cases").pluck().get()).toBe(0);
+});
+
+it("restricts the audit trail and cascades owned case deletion to linked records and files", async () => {
+  const alice = await signIn("audit-alice@example.com");
+  const bob = await signIn("audit-bob@example.com");
+  const response = await post("/cases/load-sample", {}, alice.cookie);
+  expect(response.status).toBe(200);
+  const { id } = await response.json();
+  const caseDirectory = join(directory, id);
+  await mkdir(caseDirectory);
+  const pdfPath = join(caseDirectory, "1.pdf");
+  await writeFile(pdfPath, "fake test document");
+  const documentId = db.prepare(`
+    INSERT INTO documents (case_id, kind, filename, storage_path) VALUES (?, 'supporting', 'proof.pdf', ?)
+  `).run(id, pdfPath).lastInsertRowid;
+
+  const owner = { Cookie: alice.cookie };
+  const other = { Cookie: bob.cookie };
+  const url = `${base}/cases/${id}`;
+  expect((await fetch(`${url}/audit-log`)).status).toBe(401);
+  expect((await fetch(`${url}/audit-log`, { headers: other })).status).toBe(403);
+  expect((await fetch(url, { method: "DELETE", headers: other })).status).toBe(403);
+
+  const download = await fetch(`${url}/documents/${documentId}`, { headers: owner });
+  expect(await download.text()).toBe("fake test document");
+  const audit = await fetch(`${url}/audit-log`, { headers: owner });
+  expect(await audit.json()).toEqual({ entries: [
+    { id: expect.any(Number), action: "document_downloaded", timestamp: expect.stringMatching(/Z$/) },
+    { id: expect.any(Number), action: "demo_loaded", timestamp: expect.stringMatching(/Z$/) },
+  ] });
+
+  expect((await fetch(url, { method: "DELETE", headers: owner })).status).toBe(204);
+  await expect(stat(caseDirectory)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readdir(directory)).toEqual([]);
+  expect((await fetch(`${url}/audit-log`, { headers: owner })).status).toBe(404);
+  for (const table of ["cases", "documents", "rejection_rounds", "objections", "evidence_mappings", "audit_logs"]) {
+    expect(db.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get()).toBe(0);
+  }
 });

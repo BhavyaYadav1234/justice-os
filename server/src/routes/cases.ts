@@ -10,6 +10,8 @@ import { loadSampleCase } from "../seed/sampleCase.js";
 import { pdfUpload } from "../security/pdfUpload.js";
 import { parseCalendarDate } from "../engines/chronologyValidator.js";
 import { createGroundingGuard, VERIFICATION_REQUIRED, type Citation } from "../engines/groundingGuard.js";
+import { recordCaseAction } from "../db/caseAudit.js";
+import { createCaseDeletion } from "../db/caseDeletion.js";
 
 const kinds = z.array(z.enum(["rejection_notice", "policy", "supporting"]));
 const claim = z.object({
@@ -23,6 +25,7 @@ const claim = z.object({
 
 export function caseRoutes(db: Database.Database, uploadsDirectory: string, requireAuth: RequestHandler) {
   const router = Router();
+  const deleteCase = createCaseDeletion(db, uploadsDirectory);
   const limitAnalysis = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 5,
@@ -49,10 +52,29 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, requ
   });
 
   router.post("/load-sample", (request, response) => {
-    response.json(loadSampleCase(db, request.user!.id));
+    const sample = db.transaction(() => {
+      const result = loadSampleCase(db, request.user!.id);
+      recordCaseAction(db, result.id, "demo_loaded");
+      return result;
+    }).immediate();
+    response.json(sample);
   });
 
-  router.get("/:caseId/documents/:documentId", (request, response) => {
+  router.get("/:caseId/audit-log", (request, response) => {
+    const entries = db.prepare(`
+      SELECT id, action, created_at AS timestamp FROM audit_logs WHERE case_id = ? ORDER BY id DESC
+    `).all(request.params.caseId);
+    response.json({ entries });
+  });
+
+  router.delete("/:caseId", (request, response) => {
+    const result = deleteCase(request.params.caseId, request.user!.id);
+    if (result === "missing") response.sendStatus(404);
+    else if (result === "pending") response.status(202).json({ cleanupPending: true });
+    else response.sendStatus(204);
+  });
+
+  router.get("/:caseId/documents/:documentId", (request, response, next) => {
     const document = db.prepare<[string, string], { filename: string; storage_path: string }>(`
       SELECT filename, storage_path FROM documents WHERE case_id = ? AND id = ? AND storage_path IS NOT NULL
     `).get(request.params.caseId, request.params.documentId);
@@ -61,7 +83,21 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, requ
       return;
     }
     response.setHeader("X-Content-Type-Options", "nosniff");
-    response.download(document.storage_path, document.filename);
+    const caseId = request.params.caseId;
+    response.download(document.storage_path, document.filename, (error) => {
+      if (error) {
+        next(error);
+        return;
+      }
+      try {
+        db.prepare(`
+          INSERT INTO audit_logs (case_id, action)
+          SELECT id, 'document_downloaded' FROM cases WHERE id = ?
+        `).run(caseId);
+      } catch (auditError) {
+        console.error("Could not record case document download", auditError);
+      }
+    });
   });
 
   router.post("/", pdfUpload, limitAnalysis, async (request, response) => {
@@ -134,6 +170,7 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, requ
           INSERT INTO cases (id, user_id, category, institution, claim_amount_paise, disputed_amount_paise, desired_outcome)
           VALUES (?, ?, 'Medical reimbursement', ?, ?, ?, ?)
         `).run(id, request.user!.id, institution, claimAmountPaise, disputedAmountPaise, desiredOutcome);
+        recordCaseAction(db, id, "case_created");
         const roundId = db.prepare(`
           INSERT INTO rejection_rounds (case_id, round_number, rejection_date) VALUES (?, 1, ?)
         `).run(id, rejectionDate).lastInsertRowid;
@@ -144,6 +181,7 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, requ
             VALUES (?, ?, ?, ?, ?, ?)
           `).run(id, roundId, document.kind, document.filename, paths[index], document.pageCount);
           const savedId = String(saved.lastInsertRowid);
+          recordCaseAction(db, id, "document_uploaded");
           return { ...document, id: savedId, pdfUrl: `/api/cases/${id}/documents/${savedId}` };
         });
         const uploads = new Map(documents.map((document, index) => [document.id, savedDocuments[index]]));
@@ -166,6 +204,10 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, requ
             analysis = undefined;
             analysisMessage = VERIFICATION_REQUIRED;
           }
+        }
+        if (details.analyze === "true") {
+          recordCaseAction(db, id, analysis ? "analysis_completed"
+            : process.env.OPENAI_API_KEY ? "analysis_failed" : "analysis_unavailable");
         }
         const objectionIds = new Map<string, number>();
         const objections = analysis?.objections.map((item) => {

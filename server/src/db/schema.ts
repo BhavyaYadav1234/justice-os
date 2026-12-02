@@ -90,6 +90,15 @@ export function initializeSchema(db: Database.Database): void {
         REFERENCES documents(case_id, id) ON DELETE CASCADE
     ) STRICT;
 
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id INTEGER PRIMARY KEY,
+      case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+      action TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    ) STRICT;
+
+    CREATE INDEX IF NOT EXISTS audit_logs_by_case ON audit_logs (case_id, id);
+
     CREATE INDEX IF NOT EXISTS documents_by_round
       ON documents (case_id, rejection_round_id);
     CREATE INDEX IF NOT EXISTS objections_by_round

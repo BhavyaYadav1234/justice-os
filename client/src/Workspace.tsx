@@ -1,13 +1,15 @@
 import {
   AlertTriangle, Check, ClipboardList, FileText, FolderOpen, History, LayoutDashboard,
-  PackageOpen, ShieldCheck,
+  PackageOpen, Route, ShieldCheck, Trash2,
 } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 import {
   calculateAppealReadinessScore, type AppealReadinessInput,
 } from "../../server/src/engines/readinessScorer";
-import { dateLabel, missingEvidence, money, type CaseData, type Citation, type Evidence } from "./caseData";
+import { dateLabel, fetchCaseAction, missingEvidence, money, type CaseData, type Citation, type Evidence } from "./caseData";
 import { initialLetter, Modal, ResolutionDrawer } from "./ResolutionDrawer";
+import { CaseAuditTrail } from "./CaseAuditTrail";
+import { EscalationNavigator } from "./EscalationNavigator";
 
 type ChecklistGroup = "requiredDocuments" | "rejectionGroundsAddressed" | "supportingEvidenceMapped" | "rulesVerified";
 
@@ -22,6 +24,7 @@ const tabs = [
   { name: "Case analysis", icon: LayoutDashboard },
   { name: "Rejection Replay", icon: History },
   { name: "Documents", icon: FolderOpen },
+  { name: "Escalation", icon: Route },
 ] as const;
 
 function matches(data: CaseData, round: number, key: string) {
@@ -90,9 +93,15 @@ function Readiness({ data }: { data: CaseData }) {
   </section>;
 }
 
-export function Workspace({ data, onHome }: { data: CaseData; onHome: () => void }) {
+export function Workspace({ data, onHome, onDeleted }: {
+  data: CaseData; onHome: () => void; onDeleted: (cleanupPending: boolean) => void;
+}) {
   const [tab, setTab] = useState<(typeof tabs)[number]["name"]>("Case analysis");
   const [drawer, setDrawer] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [letter, setLetter] = useState(() => initialLetter(data));
   const [source, setSource] = useState<Citation | null>(null);
   const current = data.rounds.at(-1)!;
@@ -101,6 +110,20 @@ export function Workspace({ data, onHome }: { data: CaseData; onHome: () => void
 
   function openEvidence(item: Evidence | Citation) {
     setSource({ ...item, documentId: String(item.documentId) });
+  }
+
+  async function deleteCase() {
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      const response = await fetchCaseAction(data.id, "", { method: "DELETE" });
+      if (!response.ok) throw new Error("Case deletion failed");
+      onDeleted(response.status === 202);
+    } catch {
+      setDeleteError("Could not delete the case. Try again.");
+    } finally {
+      setDeleting(false);
+    }
   }
 
   function evidenceButton(item: Evidence | Citation, index: number) {
@@ -117,9 +140,14 @@ export function Workspace({ data, onHome }: { data: CaseData; onHome: () => void
       <div><div className="case-labels"><span className="mono">{data.displayId ?? data.id}</span>
         {data.isSynthetic && <span className="badge blue">Synthetic demo</span>}</div>
         <h1>Medical reimbursement</h1><p>{data.institution}</p></div>
-      <button type="button" className="button primary" onClick={() => setDrawer(true)}>
-        <PackageOpen size={19} />Resolution package
-      </button>
+      <div className="workspace-actions">
+        <button type="button" className="button secondary" aria-expanded={auditOpen} onClick={() => setAuditOpen(true)}>
+          <History size={18} />Case Audit Trail
+        </button>
+        <button type="button" className="button primary" onClick={() => setDrawer(true)}>
+          <PackageOpen size={19} />Resolution package
+        </button>
+      </div>
     </header>
     <nav className="workspace-nav" aria-label="Case workspace">
       {tabs.map(({ name, icon: Icon }) => <button type="button" key={name} aria-pressed={tab === name}
@@ -186,6 +214,9 @@ export function Workspace({ data, onHome }: { data: CaseData; onHome: () => void
         </li>)}
       </ol>
     </section>}
+    <div hidden={tab !== "Escalation"}>
+      <EscalationNavigator rejectionDate={current.rejectionDate} />
+    </div>
     {tab === "Documents" && <section className="panel documents">
       <div className="section-heading"><span className="icon-box"><FolderOpen size={20} /></span><div>
         <h2>Case documents</h2><p>Open a document to review its extracted text.</p></div></div>
@@ -210,5 +241,24 @@ export function Workspace({ data, onHome }: { data: CaseData; onHome: () => void
       </div>
     </Modal>}
     {drawer && <ResolutionDrawer data={data} letter={letter} setLetter={setLetter} onClose={() => setDrawer(false)} />}
+    {auditOpen && <CaseAuditTrail caseId={data.id} onClose={() => setAuditOpen(false)} />}
+    <div className="case-delete">
+      <button type="button" className="button danger-outline" onClick={() => {
+        setDeleteError("");
+        setConfirmDelete(true);
+      }}><Trash2 size={17} />Delete case</button>
+    </div>
+    {confirmDelete && <Modal title="Permanently delete this case?" onClose={() => setConfirmDelete(false)} busy={deleting}>
+      <div className="document-body">
+        <p>This removes case {data.displayId ?? data.id}, its uploaded files, and its audit trail from JusticeOS.</p>
+        {deleteError && <p className="error" role="alert">{deleteError}</p>}
+        <div className="workspace-actions confirm-actions">
+          <button type="button" className="button secondary" autoFocus disabled={deleting}
+            onClick={() => setConfirmDelete(false)}>Cancel</button>
+          <button type="button" className="button danger" disabled={deleting}
+            onClick={() => void deleteCase()}>{deleting ? "Deleting…" : "Permanently delete case"}</button>
+        </div>
+      </div>
+    </Modal>}
   </main>;
 }

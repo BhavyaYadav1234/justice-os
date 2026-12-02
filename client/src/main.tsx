@@ -70,10 +70,12 @@ function CaseApp({ onLogout, signingOut, sessionError }: {
   sessionError: string;
 }) {
   const [activeCase, setActiveCase] = useState<CaseData | null>(null);
+  const [deletionStatus, setDeletionStatus] = useState("");
   const [loadingDemo, setLoadingDemo] = useState(false);
   const [error, setError] = useState("");
 
   function openCase(data: CaseData) {
+    setDeletionStatus("");
     setActiveCase(data);
     window.scrollTo(0, 0);
   }
@@ -111,8 +113,16 @@ function CaseApp({ onLogout, signingOut, sessionError }: {
       </div>
     </header>
     {sessionError && <p className="content error session-error" role="alert">{sessionError}</p>}
-    {activeCase ? <Workspace key={activeCase.id} data={activeCase} onHome={() => setActiveCase(null)} /> : (
+    {activeCase ? <Workspace key={activeCase.id} data={activeCase} onHome={() => setActiveCase(null)}
+      onDeleted={(cleanupPending) => {
+        setActiveCase(null);
+        setDeletionStatus(cleanupPending
+          ? "Case removed. The server will retry cleanup of its uploaded files."
+          : "Case and uploaded files deleted.");
+        window.scrollTo(0, 0);
+      }} /> : (
       <main className="content landing">
+        {deletionStatus && <p className="panel deletion-status" role="status">{deletionStatus}</p>}
         <section className="hero">
           <div className="hero-copy">
             <div className="hero-kicker"><Activity size={17} />Medical reimbursement</div>

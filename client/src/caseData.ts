@@ -57,6 +57,12 @@ export const dateLabel = (date: string) => new Intl.DateTimeFormat("en-IN", {
 
 export const caseSessionExpired = "justiceos:session-expired";
 
+export async function fetchCaseAction(caseId: string, path: string, options?: RequestInit) {
+  const response = await fetch(`/api/cases/${encodeURIComponent(caseId)}${path}`, options);
+  if (response.status === 401) window.dispatchEvent(new Event(caseSessionExpired));
+  return response;
+}
+
 export async function requestCase(path: string, body?: FormData): Promise<CaseData> {
   const response = await fetch(path, { method: "POST", body });
   if (response.status === 401) window.dispatchEvent(new Event(caseSessionExpired));
