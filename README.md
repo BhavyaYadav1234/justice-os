@@ -29,7 +29,7 @@ Choose **Demo Judge Quick-Login** to sign in to a fresh development-only account
 | `DATABASE_PATH` | `server/data/justice-os.sqlite` | SQLite file. Uploaded originals live in the adjacent `justice-os-uploads/` directory. Use `:memory:` for a temporary database when testing. |
 | `OPENAI_API_KEY` | Unset | Optional server-side key for opted-in analysis. Supply it in the process environment and keep it out of client code and Git. |
 | `NODE_ENV` | Production behavior for direct startup | `npm run dev` explicitly opts into development when unset. Deployments require HTTPS authentication cookies and the configured OTP webhook. |
-| `APP_ORIGIN` | `http://localhost:5173` in development | Browser origin allowed to make API mutations. Required in production as an HTTPS origin. Set it in development if opening the app at a different origin. |
+| `CLIENT_ORIGIN` | `http://localhost:5173` in development | Trusted frontend origin for credentialed API requests. Required in production as an HTTPS origin. `APP_ORIGIN` remains a fallback. Set this for a custom dev port or hostname. |
 | `JWT_SECRET` | Random per process in development | Required in production. Use a high-entropy secret of at least 32 characters. |
 | `OTP_DELIVERY_URL` | Unset | Required in production. HTTPS webhook that sends the sign-in code to the supplied email address. |
 | `OTP_DELIVERY_TOKEN` | Unset | Optional bearer token for the delivery webhook. |
@@ -119,7 +119,7 @@ The readiness score consists of required documents (30), rejection grounds addre
 
 ### Security architecture
 
-Requests pass through Helmet. The sign-in endpoints share an IP rate limit. Mutation routes require the configured browser origin. Case routes validate the signed cookie against the server-side session, and routes for existing cases check the authenticated user's ID against the case owner. Missing and foreign cases return the same 404. Logout revokes the session and clears the cookie.
+Requests pass through Helmet. The sign-in endpoints share an IP rate limit. Mutation routes require a trusted Origin header. Credentialed CORS uses the same allowlist. Development also accepts the loopback hostnames on port 5173. Case routes validate the signed cookie against the server-side session, and routes for existing cases check the authenticated user's ID against the case owner. Missing and foreign cases return the same 404. Logout revokes the session and clears the cookie.
 
 ```mermaid
 flowchart LR
@@ -128,7 +128,7 @@ flowchart LR
     A --> C["SQLite OTP challenges<br/>Keyed SHA-256, five minutes, three attempts"]
     A --> D["Development console or configured HTTPS delivery webhook"]
     A -->|"Successful verification"| S["SQLite session and signed JWT"]
-    S -->|"HttpOnly, SameSite=Strict, Secure in production"| B
+    S -->|"HttpOnly, SameSite=Lax in development, Strict and Secure in production"| B
     H --> R["Case routes"]
     R --> V["Verify JWT and look up live session"]
     V --> O["Check owner on existing cases"]

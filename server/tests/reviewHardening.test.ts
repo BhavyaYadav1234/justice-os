@@ -56,6 +56,23 @@ it("defaults to production authentication and emits Secure cookies with the demo
     .expect("Set-Cookie", /HttpOnly; Secure; SameSite=Strict/).expect(200);
 });
 
+it("accepts CLIENT_ORIGIN and rejects untrusted credentialed preflights", async () => {
+  const auth = readAuthConfig({
+    NODE_ENV: "development", CLIENT_ORIGIN: "http://localhost:4200", APP_ORIGIN: "http://localhost:4300",
+  }, []);
+  const app = createApp(db, join(root, "uploads"), { ...auth, deliverCode() {} });
+  const endpoint = "/api/auth/request-otp";
+  await request(app).post(endpoint).set("Origin", "http://localhost:4200").send({ email: "owner@example.test" })
+    .expect("Access-Control-Allow-Origin", "http://localhost:4200")
+    .expect("Access-Control-Allow-Credentials", "true")
+    .expect(202);
+  await request(app).options(endpoint).set("Origin", "http://localhost:4300")
+    .set("Access-Control-Request-Method", "POST").expect(403)
+    .expect((response) => {
+      expect(response.headers["access-control-allow-origin"]).toBeUndefined();
+    });
+});
+
 it("rejects out-of-case files and links while allowing a private regular PDF", async () => {
   const uploads = join(root, "uploads");
   const directory = join(uploads, "test-case");

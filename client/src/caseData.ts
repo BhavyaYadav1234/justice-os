@@ -22,13 +22,13 @@ export const dateLabel = (date: string) => new Intl.DateTimeFormat("en-IN", {
 export const caseSessionExpired = "justiceos:session-expired";
 
 export async function fetchCaseAction(caseId: string, path: string, options?: RequestInit) {
-  const response = await fetch(`/api/cases/${encodeURIComponent(caseId)}${path}`, options);
+  const response = await fetch(`/api/cases/${encodeURIComponent(caseId)}${path}`, { ...options, credentials: "include" });
   if (response.status === 401) window.dispatchEvent(new Event(caseSessionExpired));
   return response;
 }
 
-export async function requestCase(path: string, body?: FormData): Promise<CaseData> {
-  const response = await fetch(path, { method: "POST", body });
+export async function requestCase(path: "/api/cases" | "/api/cases/load-sample", body?: FormData): Promise<CaseData> {
+  const response = await fetch(path, { method: "POST", body, credentials: "include" });
   if (response.status === 401) window.dispatchEvent(new Event(caseSessionExpired));
   return readApiReply(response, caseReply, "Could not load the case. Try again.");
 }

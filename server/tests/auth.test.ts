@@ -68,7 +68,7 @@ async function signIn(email: string) {
   expect(response.status).toBe(200);
   const cookie = response.headers.get("set-cookie")!;
   expect(cookie).toMatch(/HttpOnly/i);
-  expect(cookie).toMatch(/SameSite=Strict/i);
+  expect(cookie).toMatch(/SameSite=Lax/i);
   return { cookie: cookie.split(";")[0], user: (await response.json()).user, challenge };
 }
 
@@ -230,9 +230,39 @@ it("restricts the audit trail and cascades owned case deletion to linked records
   }
 });
 
+it.each([origin, "http://127.0.0.1:5173", "http://[::1]:5173"])(
+  "issues an OTP and allows credentialed preflight from %s",
+  async (browserOrigin) => {
+    const url = base + "/auth/request-otp";
+    const preflight = await fetch(url, {
+      method: "OPTIONS",
+      headers: {
+        Origin: browserOrigin,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type",
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(browserOrigin);
+    expect(preflight.headers.get("access-control-allow-credentials")).toBe("true");
+    expect(preflight.headers.get("access-control-allow-methods")).toContain("POST");
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { Origin: browserOrigin, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "trusted@example.com" }),
+    });
+    expect(response.status).toBe(202);
+    expect(response.headers.get("access-control-allow-origin")).toBe(browserOrigin);
+    expect(response.headers.get("access-control-allow-credentials")).toBe("true");
+    expect(response.headers.get("vary")).toMatch(/Origin/i);
+    expect(codes.get("trusted@example.com")).toMatch(/^\d{6}$/);
+  },
+);
+
 it("rejects mutations with a missing or foreign origin before issuing an OTP or writing a case", async () => {
   const { cookie } = await signIn("owner@example.com");
-  for (const invalidOrigin of [undefined, "http://localhost:5174"]) {
+  for (const invalidOrigin of [undefined, "null", "http://localhost:5174", "https://untrusted.example"]) {
     const headers = invalidOrigin ? { Origin: invalidOrigin } : undefined;
     const otp = await fetch(base + "/auth/request-otp", {
       method: "POST",
@@ -241,6 +271,8 @@ it("rejects mutations with a missing or foreign origin before issuing an OTP or 
     });
     expect(otp.status).toBe(403);
     expect(otp.headers.get("cache-control")).toBe("no-store");
+    expect(otp.headers.get("access-control-allow-origin")).toBeNull();
+    expect(otp.headers.get("access-control-allow-credentials")).toBeNull();
     const sample = await fetch(base + "/cases/load-sample", {
       method: "POST",
       headers: { ...headers, Cookie: cookie },

@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import cors from "cors";
 import express, { type RequestHandler } from "express";
 import helmet from "helmet";
 import { initializeSchema } from "./db/schema.js";
@@ -18,13 +19,32 @@ export function createApp(
   app.set("env", auth.development ? "development" : "production");
   if (trustedProxyHops !== undefined) app.set("trust proxy", trustedProxyHops);
   app.use(helmet({ strictTransportSecurity: auth.development ? false : undefined }));
+  const allowedOrigins = new Set([auth.origin]);
+  if (auth.development) {
+    for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
+      allowedOrigins.add(`http://${host}:5173`);
+    }
+  }
+  const isTrustedOrigin = (origin: string | undefined) => origin !== undefined && allowedOrigins.has(origin);
+  app.use("/api", (_request, response, next) => {
+    response.set("Cache-Control", "no-store");
+    response.vary("Origin");
+    next();
+  }, cors({
+    credentials: true,
+    origin: (origin, accept) => accept(null, isTrustedOrigin(origin)),
+    methods: ["GET", "HEAD", "POST", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type"],
+  }));
   app.get("/api/health", (_request, response) => {
     db.prepare("SELECT 1").get();
     response.json({ status: "ok" });
   });
   const requireSameOrigin: RequestHandler = (request, response, next) => {
-    response.set("Cache-Control", "no-store");
-    if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && request.get("Origin") !== auth.origin) {
+    const origin = request.get("Origin");
+    const requiresOrigin = !["GET", "HEAD"].includes(request.method) &&
+      (request.method !== "OPTIONS" || origin !== undefined);
+    if (requiresOrigin && !isTrustedOrigin(origin)) {
       response.status(403).json({ error: "Send a same-origin request." });
       return;
     }

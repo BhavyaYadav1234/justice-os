@@ -5,8 +5,11 @@ import { loginReply, otpReply, readApiReply, sessionReply, type SessionUser } fr
 export type { SessionUser } from "../../server/src/apiContracts";
 
 async function authFetch(endpoint: string, body?: object) {
-  return fetch(`/api/auth/${endpoint}`, body === undefined ? undefined : {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  return fetch(`/api/auth/${endpoint}`, {
+    credentials: "include",
+    ...(body === undefined ? {} : {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    }),
   });
 }
 

@@ -47,7 +47,7 @@ async function otpLogin(email: string) {
   expect(code).toMatch(/^\d{6}$/);
   const login = await agent.post("/api/auth/verify-otp").send({ challengeId: issued.body.challengeId, code })
     .expect(200);
-  expect(login.headers["set-cookie"]).toEqual([expect.stringMatching(/HttpOnly; SameSite=Strict/)]);
+  expect(login.headers["set-cookie"]).toEqual([expect.stringMatching(/HttpOnly; SameSite=Lax/)]);
   expect(login.body.user).toMatchObject({ id: expect.any(String), email });
   await agent.get("/api/auth/session").expect(200, { user: login.body.user, development: true });
   return { agent, userId: login.body.user.id as string };

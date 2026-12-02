@@ -53,7 +53,7 @@ interface Challenge {
 export function createAuth(db: Database.Database, options: AuthOptions) {
   const now = options.now ?? Date.now;
   const cookieOptions: CookieOptions = {
-    httpOnly: true, sameSite: "strict", secure: !options.development, path: "/api",
+    httpOnly: true, sameSite: options.development ? "lax" : "strict", secure: !options.development, path: "/api",
   };
   const sign = (value: string) => createHmac("sha256", options.secret).update(value).digest();
   const hashCode = (id: string, code: string) => sign(`otp:${id}:${code}`);
