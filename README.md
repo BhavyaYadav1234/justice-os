@@ -20,15 +20,15 @@ Choose **Demo Judge Quick-Login** to sign in to a fresh development-only account
 ### Analyze your own PDFs
 
 1. Choose **New case**. Enter the institution, rejection notice date, claim amount, disputed amount, and desired outcome.
-2. Drop or browse for up to 10 PDFs, at most 10 MB each. Mark at least one file as a **Rejection notice**. Classify other files as supporting evidence or policy as appropriate. PDFs with selectable text work best. Scanned pages without a text layer need OCR before upload.
-3. Choose **Create case**. The server extracts text and saves the original PDFs locally. To request automated analysis, start the server with `OPENAI_API_KEY` in its environment and select **Send extracted PDF text to OpenAI for automated analysis** in the form. JusticeOS masks recognized Aadhaar, PAN, and phone numbers before sending the text. Other personal details may remain in the text. The token map stays on the server for the duration of the analysis and restores identifiers in the local appeal draft.
+2. Drop or browse for up to 10 PDFs, at most 10 MB each and 25 MB combined. Mark at least one file as a **Rejection notice**. Classify other files as supporting evidence or policy as appropriate. PDFs with selectable text work best. Scanned pages without a text layer need OCR before upload.
+3. Choose **Create case**. The server extracts text and saves the original PDFs locally. To request automated analysis, start the server with `OPENAI_API_KEY` and open **Review redacted analysis preview** in the case workspace. Review the selected excerpts, then choose **Send reviewed excerpts**. JusticeOS masks recognized identifiers, email addresses, and labeled personal and claim fields. Review is required because other personal details may remain. Approval expires after five minutes and is bound to the case and the exact preview. The token map stays on the server and restores identifiers in the local appeal draft.
 
 | Environment variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `3001` | Express port. Set it at the root when starting both workspaces so the dev proxy uses the same port. |
 | `DATABASE_PATH` | `server/data/justice-os.sqlite` | SQLite file. Uploaded originals live in the adjacent `justice-os-uploads/` directory. Use `:memory:` for a temporary database when testing. |
 | `OPENAI_API_KEY` | Unset | Optional server-side key for opted-in analysis. Supply it in the process environment and keep it out of client code and Git. |
-| `NODE_ENV` | Development when unset | Set to `production` for deployments. Production serves authentication cookies over HTTPS and delivers codes through the configured webhook. |
+| `NODE_ENV` | Production behavior for direct startup | `npm run dev` explicitly opts into development when unset. Deployments require HTTPS authentication cookies and the configured OTP webhook. |
 | `APP_ORIGIN` | `http://localhost:5173` in development | Browser origin allowed to make API mutations. Required in production as an HTTPS origin. Set it in development if opening the app at a different origin. |
 | `JWT_SECRET` | Random per process in development | Required in production. Use a high-entropy secret of at least 32 characters. |
 | `OTP_DELIVERY_URL` | Unset | Required in production. HTTPS webhook that sends the sign-in code to the supplied email address. |
@@ -41,7 +41,7 @@ Sign-in requests share a limit of 30 per IP every 15 minutes. Case uploads are l
 
 The SQLite migration preserves existing cases and documents. Cases created before sign-in was added have no owner and remain inaccessible through the API until an administrator verifies ownership and assigns the appropriate user ID. Each account can load its own copy of the synthetic case.
 
-In the workspace, **Case Audit Trail** shows timestamped case creation, demo loads, uploads, downloads, and automated analysis outcomes. **Delete case** removes the case, related records, audit trail, and uploaded originals after confirmation. If the filesystem purge is interrupted, the server retries it and checks for staged files at startup.
+In the workspace, **Case Audit Trail** shows timestamped case creation, demo loads, uploads, downloads, and automated analysis outcomes. Use **Load older actions** for longer histories. New events record the signed-in actor ID. **Delete case** removes the case, related records, audit trail, and uploaded originals after confirmation. If the filesystem purge is interrupted, the server retries it and checks for staged files at startup.
 
 The **Escalation** tab uses the insurer grievance dates and jurisdiction details you enter during the current workspace session. The latest reimbursement rejection is shown for context. The panel links to the [IRDAI grievance guidance](https://bimabharosa.irdai.gov.in/Home/FAQ) and [Council for Insurance Ombudsmen eligibility guidance](https://www.cioins.co.in/Faqs).
 
@@ -135,7 +135,7 @@ flowchart LR
     O --> P["Case data, originals, audit trail and deletion"]
 ```
 
-Original PDFs stay on disk. Opted-in analysis sends extracted text after masking recognized Aadhaar, PAN, and phone numbers. The masking map remains in server memory. It restores identifiers in the local draft. Other personal details can remain in extracted text.
+Original PDFs stay on disk. Analysis sends a bounded set of approved redacted excerpts. The masking map remains in server memory and is used to restore identifiers in the local draft.
 
 ```mermaid
 flowchart LR
@@ -174,8 +174,10 @@ flowchart LR
 | `POST /api/auth/demo` | Create an isolated development-only judge session. |
 | `POST /api/cases/load-sample` | Seed or load the offline demo, with objections, extracts, and Replay flags. |
 | `POST /api/cases` | Upload multipart case details and PDFs, create the first round, and return the workspace data. |
+| `POST /api/cases/:caseId/analysis-preview` | Prepare owner-only redacted excerpts and a short-lived approval bound to the case revision. |
+| `POST /api/cases/:caseId/analysis` | Validate the owner's approval, run bounded model analysis, and return grounded findings for review. |
 | `GET /api/cases/:caseId/documents/:documentId` | Download an original uploaded PDF associated with the case. |
-| `GET /api/cases/:caseId/audit-log` | Read timestamped actions for the owned case. |
+| `GET /api/cases/:caseId/audit-log` | Read the owned case’s timestamped actions, newest first. Optional `before` and `limit` query parameters page through older events. |
 | `DELETE /api/cases/:caseId` | Delete the owned case and linked records. Returns `204` after file cleanup or `202` if cleanup is pending. |
 
 The current UI creates the first round for an uploaded case. Use the synthetic case to exercise multi-round Replay. Readiness checklist changes and letter edits are held in the open workspace, so export the package before leaving it.

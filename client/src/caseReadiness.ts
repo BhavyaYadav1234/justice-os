@@ -1,12 +1,12 @@
 import type { AppealReadinessInput } from "../../server/src/engines/readinessScorer";
-import type { CaseData } from "./caseData";
+import { currentRound, type CaseData } from "./caseData";
 
 export function matchingEvidence(data: CaseData, round: number, key: string) {
   return data.evidenceMappings.filter((mapping) => mapping.roundNumber === round && mapping.objectionKey === key);
 }
 
 export function caseChecklistItems(data: CaseData) {
-  const current = data.rounds.at(-1)!;
+  const current = currentRound(data);
   const grounds = current.objections;
   return {
     requiredDocuments: [
@@ -16,7 +16,7 @@ export function caseChecklistItems(data: CaseData) {
     ],
     rejectionGroundsAddressed: grounds.map((item) => ({ label: item.description, initial: Boolean(item.addressedAt) })),
     supportingEvidenceMapped: grounds.map((item) => ({
-      label: item.description, initial: matchingEvidence(data, current.roundNumber, item.objectionKey).length > 0,
+      label: item.description, initial: data.isSynthetic && matchingEvidence(data, current.roundNumber, item.objectionKey).length > 0,
     })),
     rulesVerified: grounds.map((item) => ({ label: item.description, initial: item.ruleVerification === "Verified" })),
   };

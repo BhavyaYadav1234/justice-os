@@ -12,18 +12,24 @@ beforeEach(() => {
 
 afterEach(() => db.close());
 
-it("migrates existing cases in place without assigning them to a user", () => {
+it("migrates existing cases and audit events without guessing owners or actors", () => {
   db.exec(`
     ALTER TABLE cases DROP COLUMN user_id;
+    ALTER TABLE audit_logs DROP COLUMN actor_user_id;
     INSERT INTO cases (id, category, institution, claim_amount_paise, desired_outcome)
     VALUES ('legacy', 'Medical', 'Legacy office', 0, 'Reimburse');
     INSERT INTO documents (case_id, kind, filename) VALUES ('legacy', 'invoice', 'legacy.pdf');
+    INSERT INTO audit_logs (case_id, action) VALUES ('legacy', 'case_created');
   `);
 
   initializeSchema(db);
   initializeSchema(db);
   expect(db.prepare("SELECT user_id FROM cases WHERE id = 'legacy'").get()).toEqual({ user_id: null });
   expect(db.prepare("SELECT filename FROM documents WHERE case_id = 'legacy'").pluck().get()).toBe("legacy.pdf");
+  expect(db.prepare("SELECT action, actor_user_id FROM audit_logs WHERE case_id = 'legacy'").get())
+    .toEqual({ action: "case_created", actor_user_id: null });
+  expect(() => db.exec("UPDATE audit_logs SET actor_user_id = 'unknown' WHERE case_id = 'legacy'"))
+    .toThrow(/FOREIGN KEY constraint failed/);
   expect(() => db.exec("UPDATE cases SET user_id = 'unknown' WHERE id = 'legacy'"))
     .toThrow(/FOREIGN KEY constraint failed/);
 });

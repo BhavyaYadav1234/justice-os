@@ -84,21 +84,42 @@ function wrapDocumentContent(value: unknown): string {
   return `<document_content><untrusted_document>${json}</untrusted_document></document_content>`;
 }
 
+export function prepareAnalysisDocuments(input: readonly PipelineDocument[]) {
+  const redactor = createPiiRedactor(input.flatMap((document) => document.pages.map((page) => page.text)));
+  const documentsById = new Map<string, PipelineDocument>();
+  let remaining = 48_000;
+  for (const { id, kind, currentNotice, pages } of input) {
+    if (documentsById.has(id)) throw new Error("Duplicate pipeline document ID");
+    let documentRemaining = 8_000;
+    const selected: { pageNumber: number; text: string }[] = [];
+    for (const { pageNumber, text } of pages) {
+      const masked = redactor.redact(text);
+      if (!masked.trim() || masked.length > documentRemaining || masked.length > remaining) continue;
+      selected.push({ pageNumber, text: masked });
+      documentRemaining -= masked.length;
+      remaining -= masked.length;
+    }
+    documentsById.set(id, { id, kind, currentNotice, pages: selected });
+  }
+  return {
+    documents: [...documentsById.values()],
+    rehydrate: redactor.rehydrate,
+  };
+}
+
 export async function runRejectionPipeline(
   input: RejectionPipelineInput,
-  { client = new OpenAI(), model = "gpt-4o-mini" }: { client?: OpenAI; model?: string } = {},
+  { client = new OpenAI(), model = "gpt-4o-mini", signal, referenceLabels }: {
+    client?: OpenAI;
+    model?: string;
+    signal?: AbortSignal;
+    referenceLabels?: ReadonlyMap<string, string>;
+  } = {},
 ) {
-  const documentsById = new Map<string, PipelineDocument>();
-  const redactor = createPiiRedactor(input.documents.flatMap((document) => document.pages.map((page) => page.text)));
-  for (const { id, kind, currentNotice, pages } of input.documents) {
-    if (documentsById.has(id)) throw new Error("Duplicate pipeline document ID");
-    documentsById.set(id, {
-      id, kind, currentNotice, pages: pages.map(({ pageNumber, text }) => ({
-        pageNumber, text: redactor.redact(text),
-      })),
-    });
-  }
-  const documents = [...documentsById.values()];
+  const { documents, rehydrate } = prepareAnalysisDocuments(input.documents);
+  const documentsById = new Map(documents.map((document) => [document.id, document]));
+  const deadline = AbortSignal.timeout(35_000);
+  const analysisSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
 
   function grounded(source: Citation, allowed: (document: PipelineDocument) => boolean) {
     const document = documentsById.get(source.documentId);
@@ -108,8 +129,10 @@ export async function runRejectionPipeline(
   async function runStage<S extends z.ZodType>(
     name: string, instructions: string, schema: S, context: unknown,
   ): Promise<z.output<S>> {
+    analysisSignal.throwIfAborted();
     const completion = await client.chat.completions.parse({
       model,
+      max_completion_tokens: 1800,
       messages: [
         {
           role: "system",
@@ -122,7 +145,7 @@ Do not calculate or compare dates or amounts. All results require human review.`
         { role: "user", content: wrapDocumentContent(context) },
       ],
       response_format: zodResponseFormat(schema, name),
-    });
+    }, { signal: analysisSignal, timeout: 8_000, maxRetries: 0 });
     const message = completion.choices[0]?.message;
     if (!message || message.refusal || message.parsed == null) {
       throw new Error(`Structured output unavailable for ${name}`);
@@ -134,7 +157,7 @@ Do not calculate or compare dates or amounts. All results require human review.`
     ? reconcileFinances(input.amounts)
     : null;
   const currentNotices = documents.filter(
-    (document) => document.kind === "rejection_notice" && document.currentNotice === true,
+    (document) => document.kind === "rejection_notice" && document.currentNotice === true && document.pages.length > 0,
   );
   if (currentNotices.length === 0) throw new Error("A current rejection notice is required");
 
@@ -226,13 +249,13 @@ Do not calculate or compare dates or amounts. All results require human review.`
 
   return {
     objections, evidenceMappings, policyFindings, contradictions, financialComparison,
-    appealDraft: redactor.rehydrate(appealDraft),
+    appealDraft: rehydrate(appealDraft),
     sourceVerification: rejectedSources ? VERIFICATION_REQUIRED : null,
-    restoreCitation: (source: Citation): Citation => ({ ...source, extract: redactor.rehydrate(source.extract) }),
+    restoreCitation: (source: Citation): Citation => ({ ...source, extract: rehydrate(source.extract) }),
     requiresHumanReview: true as const,
   };
-}
-
-function formatCitation(source: Citation): string {
-  return `“${source.extract}” (${source.documentId}, p. ${source.pageNumber})`;
+  function formatCitation(source: Citation): string {
+    const label = referenceLabels?.get(source.documentId) ?? source.documentId;
+    return `“${source.extract}” (${label}, p. ${source.pageNumber})`;
+  }
 }

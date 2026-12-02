@@ -6,7 +6,8 @@ import { useState, type CSSProperties } from "react";
 import {
   calculateAppealReadinessScore, type AppealReadinessInput,
 } from "../../server/src/engines/readinessScorer";
-import { dateLabel, fetchCaseAction, missingEvidence, money, type CaseData, type Citation, type Evidence } from "./caseData";
+import { analysisReply, previewReply, readApiReply, type AnalysisPreview } from "../../server/src/apiContracts";
+import { currentRound, dateLabel, fetchCaseAction, missingEvidence, money, type CaseData, type Citation, type Evidence } from "./caseData";
 import { initialLetter, Modal, ResolutionDrawer } from "./ResolutionDrawer";
 import { CaseAuditTrail } from "./CaseAuditTrail";
 import { caseChecklistItems, initialReadinessChecks, matchingEvidence } from "./caseReadiness";
@@ -28,7 +29,10 @@ const tabs = [
   { name: "Escalation", icon: Route },
 ] as const;
 
-function Readiness({ data }: { data: CaseData }) {
+function Readiness({ data, onEvidenceReview }: {
+  data: CaseData;
+  onEvidenceReview: (key: string, checked: boolean) => void;
+}) {
   const groups = caseChecklistItems(data);
   const [checks, setChecks] = useState<AppealReadinessInput>(() => initialReadinessChecks(groups));
   const { score, breakdown } = calculateAppealReadinessScore(checks);
@@ -48,6 +52,8 @@ function Readiness({ data }: { data: CaseData }) {
         {groups[key].map((item, itemIndex) => <label className="check-label" key={itemIndex}>
           <input type="checkbox" checked={checks[key][itemIndex]} onChange={(event) => {
             const checked = event.currentTarget.checked;
+            const objection = currentRound(data).objections[itemIndex];
+            if (key === "supportingEvidenceMapped" && objection) onEvidenceReview(objection.objectionKey, checked);
             setChecks((previous) => ({
               ...previous, [key]: previous[key].map((value, i) => i === itemIndex ? checked : value),
             }));
@@ -67,9 +73,14 @@ function Readiness({ data }: { data: CaseData }) {
   </section>;
 }
 
-export function Workspace({ data, onHome, onDeleted }: {
+export function Workspace({ data: initialData, onHome, onDeleted }: {
   data: CaseData; onHome: () => void; onDeleted: (cleanupPending: boolean) => void;
 }) {
+  const [data, setData] = useState(initialData);
+  const [preview, setPreview] = useState<AnalysisPreview | null>(null);
+  const [analysisBusy, setAnalysisBusy] = useState(false);
+  const [analysisError, setAnalysisError] = useState("");
+  const [reviewedEvidence, setReviewedEvidence] = useState<ReadonlySet<string>>(new Set());
   const [tab, setTab] = useState<(typeof tabs)[number]["name"]>("Case analysis");
   const [drawer, setDrawer] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
@@ -78,7 +89,7 @@ export function Workspace({ data, onHome, onDeleted }: {
   const [deleteError, setDeleteError] = useState("");
   const [letter, setLetter] = useState(() => initialLetter(data));
   const [source, setSource] = useState<Citation | null>(null);
-  const current = data.rounds.at(-1)!;
+  const current = currentRound(data);
   const selectedDocument = source && data.documents.find((document) => document.id === source.documentId);
   const repeated = data.replay.filter((item) => item.flag === "recurring_unresolved_objection");
 
@@ -97,6 +108,43 @@ export function Workspace({ data, onHome, onDeleted }: {
       setDeleteError("Could not delete the case. Try again.");
     } finally {
       setDeleting(false);
+    }
+  }
+
+  async function reviewAnalysis() {
+    setAnalysisBusy(true);
+    setAnalysisError("");
+    try {
+      const response = await fetchCaseAction(data.id, "/analysis-preview", { method: "POST" });
+      setPreview(await readApiReply(response, previewReply, "Could not prepare the redacted preview."));
+    } catch (error) {
+      setAnalysisError(error instanceof Error ? error.message : "Could not prepare the redacted preview.");
+    } finally {
+      setAnalysisBusy(false);
+    }
+  }
+
+  async function confirmAnalysis() {
+    if (!preview) return;
+    setAnalysisBusy(true);
+    setAnalysisError("");
+    try {
+      const response = await fetchCaseAction(data.id, "/analysis", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approval: preview.approval }),
+      });
+      const result = await readApiReply(response, analysisReply, "Could not complete the analysis.");
+      const updated: CaseData = {
+        ...data, ...result, analysisAvailable: false,
+        rounds: [{ ...current, objections: result.objections }],
+      };
+      setLetter((value) => value === initialLetter(data) ? initialLetter(updated) : value);
+      setData(updated);
+      setPreview(null);
+    } catch (error) {
+      setAnalysisError(error instanceof Error ? error.message : "Could not complete the analysis.");
+    } finally {
+      setAnalysisBusy(false);
     }
   }
 
@@ -137,11 +185,15 @@ export function Workspace({ data, onHome, onDeleted }: {
         <section className="objections">
           <div className="section-heading"><div><h2>Objection by objection</h2>
             <p>Review the grounds and their linked evidence.</p></div></div>
+          {data.analysisAvailable && <button className="button secondary" type="button"
+            disabled={analysisBusy} onClick={() => void reviewAnalysis()}>Review redacted analysis preview</button>}
+          {analysisError && !preview && <p role="alert" className="error">{analysisError}</p>}
           {data.analysisMessage && <p className="panel empty">{data.analysisMessage}</p>}
           {!data.analysisMessage && current.objections.length === 0 && <p className="panel empty">No objections are available to review.</p>}
           {current.objections.map((item) => {
             const evidence = matchingEvidence(data, current.roundNumber, item.objectionKey);
-            const missing = missingEvidence(item, evidence.length > 0);
+            const reviewed = reviewedEvidence.has(item.objectionKey) || data.isSynthetic && evidence.length > 0;
+            const missing = missingEvidence(item, reviewed);
             const recurring = repeated.some((entry) => entry.objection.objectionKey === item.objectionKey);
             return <article className={`panel objection ${recurring ? "recurring" : ""}`} key={item.objectionKey}>
               <div className="objection-meta"><span>{item.category}</span>
@@ -151,6 +203,7 @@ export function Workspace({ data, onHome, onDeleted }: {
                 {item.ruleVerification === "Verified" ? <span className="badge green"><ShieldCheck size={14} />Rule verified</span>
                   : <span className="badge amber"><AlertTriangle size={14} />Verification required</span>}
               </div>
+              {item.notice && evidenceButton(item.notice, -2)}
               {item.rule && evidenceButton(item.rule, -1)}
               {evidence.map(evidenceButton)}
               {missing && <p className="missing"><AlertTriangle size={17} /><span><strong>Missing evidence</strong> · {missing}</span></p>}
@@ -158,7 +211,14 @@ export function Workspace({ data, onHome, onDeleted }: {
           })}
         </section>
       </div>
-      <Readiness data={data} />
+      <Readiness key={current.objections.length} data={data} onEvidenceReview={(key, checked) => {
+        setReviewedEvidence((previous) => {
+          const next = new Set(previous);
+          if (checked) next.add(key);
+          else next.delete(key);
+          return next;
+        });
+      }} />
     </div>
     {tab === "Rejection Replay" && <section className="replay-view">
       <div className="section-heading"><span className="icon-box"><History size={21} /></span><div>
@@ -215,6 +275,24 @@ export function Workspace({ data, onHome, onDeleted }: {
       </div>
     </Modal>}
     {drawer && <ResolutionDrawer data={data} letter={letter} setLetter={setLetter} onClose={() => setDrawer(false)} />}
+    {preview && <Modal title="Review redacted text before sending" onClose={() => {
+      setPreview(null);
+      setAnalysisError("");
+    }} busy={analysisBusy} drawer>
+      <div className="drawer-body">
+        <p>OpenAI will receive the excerpts below and use them to identify findings. Review each excerpt for personal details before sending. Close this preview to keep the text local.</p>
+        {preview.documents.flatMap((document) => document.pages.map((page) => <details key={`${document.id}:${page.pageNumber}`} open>
+          <summary>{data.documents.find(({ id }) => id === document.id)?.filename ?? "Document"} · Page {page.pageNumber}</summary>
+          <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{page.text}</p>
+        </details>))}
+        {analysisError && <p role="alert" className="error">{analysisError}</p>}
+      </div>
+      <div className="drawer-footer">
+        <button className="button primary" type="button" disabled={analysisBusy} onClick={() => void confirmAnalysis()}>
+          {analysisBusy ? "Analyzing…" : "Send reviewed excerpts"}
+        </button>
+      </div>
+    </Modal>}
     {auditOpen && <CaseAuditTrail caseId={data.id} onClose={() => setAuditOpen(false)} />}
     <div className="case-delete">
       <button type="button" className="button danger-outline" onClick={() => {

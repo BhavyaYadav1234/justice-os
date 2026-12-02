@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { initializeSchema } from "../src/db/schema.js";
-import { VERIFICATION_REQUIRED } from "../src/engines/groundingGuard.js";
+import { verifyGrounding, VERIFICATION_REQUIRED } from "../src/engines/groundingGuard.js";
 import { createGroundingGuard } from "../src/db/citationGrounding.js";
 
 let db: Database.Database;
@@ -57,4 +57,13 @@ it("preserves existing documents while migrating page counts", () => {
   expect(db.prepare("SELECT page_count FROM documents WHERE id = 1").pluck().get()).toBeNull();
   expect(db.prepare("SELECT filename FROM documents WHERE id = 1").pluck().get()).toBe("Policy.pdf");
   expect(createGroundingGuard(db, "owned")(citation, upload, ["policy"])).toBe(VERIFICATION_REQUIRED);
+});
+
+it("checks trusted document identity and case even when two uploads have identical content", () => {
+  const document = { ...upload, id: "1", caseId: "owned", kind: "policy", pageCount: 2 };
+  const context = { caseId: "owned", filename: upload.filename, allowedKinds: ["policy"] };
+  expect(verifyGrounding(citation, document, context)).toBe("Grounded");
+  expect(verifyGrounding(citation, { ...document, id: "2" }, context)).toBe(VERIFICATION_REQUIRED);
+  expect(verifyGrounding(citation, { ...document, caseId: "other" }, context)).toBe(VERIFICATION_REQUIRED);
+  expect(verifyGrounding(citation, { ...document, pageCount: Infinity }, context)).toBe(VERIFICATION_REQUIRED);
 });

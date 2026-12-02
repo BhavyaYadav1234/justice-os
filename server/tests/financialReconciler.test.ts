@@ -55,3 +55,13 @@ it("reports unobserved approval and empty line items without inventing a balance
       discrepancies: [],
     });
 });
+
+it("separates established invoice discrepancies from an incomplete disputed-balance check", () => {
+  expect(reconcileFinances({ claimedPaise: 100, invoiceItemsPaise: [30, 40] }))
+    .toMatchObject({
+      checks: { approval: "missing_input", invoice_total: "mismatch", disputed_balance: "missing_input" },
+      discrepancies: [{ code: "invoice_total_mismatch", differencePaise: -30 }],
+    });
+  expect(reconcileFinances({ claimedPaise: 100, approvedPaise: 100, invoiceItemsPaise: [100], disputedPaise: 0 })
+    .checks).toEqual({ approval: "match", invoice_total: "match", disputed_balance: "match" });
+});

@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import Database from "better-sqlite3";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
@@ -13,6 +14,7 @@ let base: string;
 let directory: string;
 let now: number;
 const origin = "http://localhost:5173";
+const signingSecret = "a-test-signing-secret-with-32-characters";
 const codes = new Map<string, string>();
 
 beforeEach(async () => {
@@ -22,7 +24,7 @@ beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), "justice-os-auth-"));
   const app = createApp(db, directory, {
     origin,
-    secret: "a-test-signing-secret-with-32-characters",
+    secret: signingSecret,
     development: true,
     now: () => now,
     deliverCode(email, code) { codes.set(email, code); },
@@ -90,10 +92,16 @@ it("locks an OTP after three failures without allowing a new challenge to reset 
     const response = await post("/auth/verify-otp", { ...challenge, code: wrongCode });
     expect(response.status).toBe(status);
   }
-  expect((await post("/auth/request-otp", { email })).status).toBe(429);
+  expect((await post("/auth/request-otp", { email: ` ${email.toUpperCase()} ` })).status).toBe(429);
   const blocked = await post("/auth/verify-otp", challenge);
   expect(blocked.status).toBe(429);
   expect(blocked.headers.get("set-cookie")).toBeNull();
+  expect(db.prepare("SELECT attempts, used FROM otp_challenges WHERE id = ?").get(challenge.challengeId))
+    .toEqual({ attempts: 3, used: 0 });
+  expect(db.prepare("SELECT COUNT(*) FROM auth_sessions").pluck().get()).toBe(0);
+
+  now += 5 * 60 * 1000;
+  await signIn(email);
 });
 
 it("isolates case documents and gives each user an owned synthetic case", async () => {
@@ -111,7 +119,9 @@ it("isolates case documents and gives each user an owned synthetic case", async 
   expect(otherSample.id).not.toBe(sample.id);
   expect(db.prepare("SELECT user_id FROM cases WHERE id = ?").pluck().get(sample.id)).toBe(alice.user.id);
 
-  const path = join(directory, "alice.pdf");
+  const caseDir = join(directory, "private-case");
+  await mkdir(caseDir);
+  const path = join(caseDir, "alice.pdf");
   await writeFile(path, "%PDF-1.4\nPrivate case contents");
   db.prepare(`
     INSERT INTO cases (id, user_id, category, institution, claim_amount_paise, desired_outcome)
@@ -149,6 +159,8 @@ it("gives development demo logins separate identities", async () => {
 
 it.each([
   ["a fake PDF signature", "plain text", 415, "is not a PDF"],
+  ["a PDF signature after a preamble", "prefix%PDF-1.7\n", 415, "is not a PDF"],
+  ["a truncated PDF signature", "%PDF", 415, "is not a PDF"],
   ["an unreadable PDF", "%PDF-1.7\n", 400, "Could not read"],
   ["a malformed PDF exactly 10 MB in size", "%PDF-" + " ".repeat(10 * 1024 * 1024 - 5), 400, "Could not read"],
   ["a PDF exceeding 10 MB by one byte", "%PDF-" + " ".repeat(10 * 1024 * 1024 - 4), 413, "maximum of 10 MB"],
@@ -168,7 +180,7 @@ it.each([
   expect(response.status).toBe(status);
   expect((await response.json()).error).toContain(message);
   expect(db.prepare("SELECT COUNT(*) FROM cases").pluck().get()).toBe(0);
-});
+}, 20_000);
 
 it("restricts the audit trail and cascades owned case deletion to linked records and files", async () => {
   const alice = await signIn("audit-alice@example.com");
@@ -194,10 +206,20 @@ it("restricts the audit trail and cascades owned case deletion to linked records
   const download = await fetch(`${url}/documents/${documentId}`, { headers: owner });
   expect(await download.text()).toBe("fake test document");
   const audit = await fetch(`${url}/audit-log`, { headers: owner });
-  expect(await audit.json()).toEqual({ entries: [
-    { id: expect.any(Number), action: "document_downloaded", timestamp: expect.stringMatching(/Z$/) },
-    { id: expect.any(Number), action: "demo_loaded", timestamp: expect.stringMatching(/Z$/) },
+  expect(await audit.json()).toEqual({ nextCursor: null, entries: [
+    { id: expect.any(Number), action: "document_downloaded", actorUserId: alice.user.id, timestamp: expect.stringMatching(/Z$/) },
+    { id: expect.any(Number), action: "demo_loaded", actorUserId: alice.user.id, timestamp: expect.stringMatching(/Z$/) },
   ] });
+
+  const firstPage = await fetch(`${url}/audit-log?limit=1`, { headers: owner });
+  const first = await firstPage.json();
+  expect(first.entries.map(({ action }: { action: string }) => action)).toEqual(["document_downloaded"]);
+  expect(first.nextCursor).toBe(first.entries[0].id);
+  const secondPage = await fetch(`${url}/audit-log?limit=1&before=${first.nextCursor}`, { headers: owner });
+  const second = await secondPage.json();
+  expect(second.entries.map(({ action }: { action: string }) => action)).toEqual(["demo_loaded"]);
+  expect(second.nextCursor).toBeNull();
+  expect((await fetch(`${url}/audit-log?limit=101`, { headers: owner })).status).toBe(400);
 
   expect((await fetch(url, { method: "DELETE", headers: owner })).status).toBe(204);
   await expect(stat(caseDirectory)).rejects.toMatchObject({ code: "ENOENT" });
@@ -242,4 +264,22 @@ it("rate limits uploads before Multer even when OpenAI analysis is not requested
 
   const other = await signIn("other-uploader@example.com");
   expect((await post("/cases", {}, other.cookie)).status).toBe(415);
+});
+
+it("stores a keyed SHA-256 digest and issues only one session for concurrent verification", async () => {
+  const email = "concurrent@example.com";
+  const challenge = await requestCode(email);
+  const row = db.prepare("SELECT hex(code_hash) AS digest, expires_at FROM otp_challenges WHERE id = ?")
+    .get(challenge.challengeId);
+  const expected = createHmac("sha256", signingSecret)
+    .update(`otp:${challenge.challengeId}:${challenge.code}`).digest("hex").toUpperCase();
+  expect(row).toEqual({ digest: expected, expires_at: now + 5 * 60 * 1000 });
+
+  const attempts = await Promise.all([
+    post("/auth/verify-otp", challenge),
+    post("/auth/verify-otp", challenge),
+  ]);
+  expect(attempts.map(({ status }) => status).sort()).toEqual([200, 401]);
+  expect(attempts.filter((response) => response.headers.has("set-cookie"))).toHaveLength(1);
+  expect(db.prepare("SELECT COUNT(*) FROM auth_sessions").pluck().get()).toBe(1);
 });

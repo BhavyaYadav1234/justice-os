@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { evaluateEscalation, type EscalationTimeline } from "../../server/src/engines/escalationNavigator";
-import { dateLabel } from "./caseData";
+import { dateLabel, toPaise } from "./caseData";
 
 function todayInIndia() {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -15,8 +15,7 @@ export function EscalationNavigator({ rejectionDate }: { rejectionDate: string }
   const result = evaluateEscalation({
     ...timeline,
     asOf: todayInIndia(),
-    compensationPaise: /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(compensation)
-      ? Math.round(Number(compensation) * 100) : undefined,
+    compensationPaise: toPaise(compensation),
   });
   const update = (fields: Partial<typeof timeline>) => setTimeline((previous) => ({ ...previous, ...fields }));
 
@@ -49,15 +48,15 @@ export function EscalationNavigator({ rejectionDate }: { rejectionDate: string }
         <option value="yes">Pending or already decided</option>
       </select></label>
     </div>}
-    <ol className="drawer-list escalation-steps">
-      <li><strong>1. Grievance Officer</strong><span className="badge blue">{result.officer}</span>
+    <ol className="drawer-list escalation-steps" aria-label="Grievance escalation channels">
+      <li><strong>1. Grievance Officer</strong><span className="badge blue" role="status">{result.officer}</span>
         <p>Send a written grievance to the insurer or broker and keep the dated acknowledgement.</p>
         <a href="https://irdai.gov.in/list-of-gros" target="_blank" rel="noreferrer">Find the insurer’s Grievance Officer</a></li>
-      <li><strong>2. Bima Bharosa</strong><span className="badge blue">{result.bima}</span>
+      <li><strong>2. Bima Bharosa</strong><span className="badge blue" role="status">{result.bima}</span>
         <p>Escalate to IRDAI after two weeks without resolution or after an unsatisfactory reply.
           {result.bimaOn && <> Two-week mark · {dateLabel(result.bimaOn)}.</>}</p>
         <a href="https://bimabharosa.irdai.gov.in/Home/FAQ" target="_blank" rel="noreferrer">Bima Bharosa guidance</a></li>
-      <li><strong>3. Insurance Ombudsman</strong><span className="badge blue">{result.ombudsman}</span>
+      <li><strong>3. Insurance Ombudsman</strong><span className="badge blue" role="status">{result.ombudsman}</span>
         <p>After an unsatisfactory reply or one calendar month without a reply, check the usual one-year filing window.
           The compensation limit is ₹50 lakh including relevant expenses. The same dispute must be clear of court,
           consumer forum, or arbitration proceedings.</p>

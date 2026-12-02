@@ -3,6 +3,7 @@ import express, { type RequestHandler } from "express";
 import helmet from "helmet";
 import { initializeSchema } from "./db/schema.js";
 import { createAuth } from "./routes/auth.js";
+import { respondToError } from "./security/httpError.js";
 import { caseRoutes } from "./routes/cases.js";
 
 export function createApp(
@@ -14,6 +15,7 @@ export function createApp(
   initializeSchema(db);
   const { router: authRoutes, requireAuth } = createAuth(db, auth);
   const app = express();
+  app.set("env", auth.development ? "development" : "production");
   if (trustedProxyHops !== undefined) app.set("trust proxy", trustedProxyHops);
   app.use(helmet({ strictTransportSecurity: auth.development ? false : undefined }));
   app.get("/api/health", (_request, response) => {
@@ -29,6 +31,7 @@ export function createApp(
     next();
   };
   app.use("/api/auth", requireSameOrigin, authRoutes);
-  app.use("/api/cases", requireAuth, requireSameOrigin, caseRoutes(db, uploadsDirectory));
+  app.use("/api/cases", requireAuth, requireSameOrigin, caseRoutes(db, uploadsDirectory, auth.secret));
+  app.use(respondToError);
   return app;
 }

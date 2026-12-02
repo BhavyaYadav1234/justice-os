@@ -30,7 +30,10 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-it("restores the original directory when the database transaction fails", () => {
+it.each([
+  ["RAISE(ABORT, 'test veto')", "test veto"],
+  ["RAISE(IGNORE)", "Case deletion did not complete"],
+])("restores the original directory when SQLite blocks deletion with %s", (trigger, message) => {
   const live = join(uploads, "test-case");
   const file = join(live, "1.pdf");
   mkdirSync(live);
@@ -39,12 +42,12 @@ it("restores the original directory when the database transaction fails", () => 
     .run("test-case", "supporting", "original.pdf", file);
   db.exec(`
     CREATE TRIGGER veto_delete BEFORE DELETE ON cases BEGIN
-      SELECT RAISE(ABORT, 'test veto');
+      SELECT ${trigger};
     END;
   `);
   const deleteCase = createCaseDeletion(db, uploads);
 
-  expect(() => deleteCase("test-case", "owner")).toThrow("test veto");
+  expect(() => deleteCase("test-case", "owner")).toThrow(message);
   expect(readFileSync(file, "utf8")).toBe("original");
   expect(db.prepare("SELECT COUNT(*) FROM audit_logs").pluck().get()).toBe(1);
   expect(db.prepare("SELECT COUNT(*) FROM documents").pluck().get()).toBe(1);

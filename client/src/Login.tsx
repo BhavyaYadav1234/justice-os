@@ -1,21 +1,26 @@
 import { ArrowRight, KeyRound, Scale } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
-export interface SessionUser {
-  id: string;
-  email: string;
+import { loginReply, otpReply, readApiReply, sessionReply, type SessionUser } from "../../server/src/apiContracts";
+export type { SessionUser } from "../../server/src/apiContracts";
+
+async function authFetch(endpoint: string, body?: object) {
+  return fetch(`/api/auth/${endpoint}`, body === undefined ? undefined : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
 }
 
-export async function authRequest<T>(endpoint: string, body?: object): Promise<T> {
-  const response = await fetch(`/api/auth/${endpoint}`, body === undefined ? undefined : {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (response.status === 204) return undefined as T;
-  const result = await response.json().catch(() => null);
-  if (!response.ok || !result) throw new Error(result?.error ?? "Could not reach the sign-in service.");
-  return result;
+export async function fetchSession() {
+  return readApiReply(await authFetch("session"), sessionReply, "Could not check your session.");
+}
+
+export async function logout() {
+  const response = await authFetch("logout", {});
+  if (response.status !== 204) throw new Error("Could not sign out.");
+}
+
+async function login(endpoint: "verify-otp" | "demo", body: object) {
+  return readApiReply(await authFetch(endpoint, body), loginReply, "Could not sign in.");
 }
 
 export function Login({ development, onLogin }: {
@@ -44,10 +49,11 @@ export function Login({ development, onLogin }: {
     event.preventDefault();
     void run(async () => {
       if (challengeId) {
-        const { user } = await authRequest<{ user: SessionUser }>("verify-otp", { challengeId, code });
+        const { user } = await login("verify-otp", { challengeId, code });
         onLogin(user);
       } else {
-        const challenge = await authRequest<{ challengeId: string }>("request-otp", { email: email.trim() });
+        const challenge = await readApiReply(await authFetch("request-otp", { email: email.trim() }),
+          otpReply, "Could not request a sign-in code.");
         setChallengeId(challenge.challengeId);
       }
     });
@@ -90,7 +96,7 @@ export function Login({ development, onLogin }: {
       ) : development && (
         <div className="auth-demo">
           <button className="button secondary" disabled={busy} type="button" onClick={() => void run(async () => {
-            const { user } = await authRequest<{ user: SessionUser }>("demo", {});
+            const { user } = await login("demo", {});
             onLogin(user);
           })}><KeyRound size={17} />Demo Judge Quick-Login</button>
         </div>

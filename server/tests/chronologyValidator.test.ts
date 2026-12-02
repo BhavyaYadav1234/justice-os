@@ -51,3 +51,12 @@ it("handles fixed dates and refuses missing, inconsistent, or out-of-range deadl
     .deadline.status).toBe("Verification required");
   expect(() => validateChronology(events, { asOf: "invalid", appealDeadline: rule })).toThrow(RangeError);
 });
+
+it("supports the last representable day and rejects an offset past it", () => {
+  const late = { rejection: "30/12/9999" };
+  const asOf = "9999-12-31";
+  expect(validateChronology(late, { asOf, appealDeadline: { calendarDaysAfterRejection: 1 } }).deadline)
+    .toEqual({ status: "due_today", dueDate: asOf, daysRemaining: 0 });
+  expect(validateChronology(late, { asOf, appealDeadline: { calendarDaysAfterRejection: 2 } }).deadline)
+    .toEqual({ status: "Verification required", dueDate: null, daysRemaining: null });
+});

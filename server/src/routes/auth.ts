@@ -2,7 +2,9 @@ import type Database from "better-sqlite3";
 import { createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { json, Router, type CookieOptions, type Request, type RequestHandler, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
+import { rateLimitStore } from "../db/rateLimitStore.js";
 import { z } from "zod";
+import { HttpError } from "../security/httpError.js";
 
 const otpLifetime = 5 * 60 * 1000;
 const sessionLifetime = 8 * 60 * 60 * 1000;
@@ -26,6 +28,11 @@ declare module "express-serve-static-core" {
   interface Request {
     user?: User;
   }
+}
+
+export function authenticatedUser(request: Request): User {
+  if (!request.user) throw new HttpError(401, "Sign in to continue.");
+  return request.user;
 }
 
 interface AuthOptions {
@@ -140,6 +147,7 @@ export function createAuth(db: Database.Database, options: AuthOptions) {
 
   const router = Router();
   const limitAuth = rateLimit({
+    store: rateLimitStore(db, "auth"),
     windowMs: 15 * 60 * 1000,
     limit: 30,
     standardHeaders: "draft-8",

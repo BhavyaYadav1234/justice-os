@@ -5,6 +5,16 @@ export function initializeSchema(db: Database.Database): void {
 
   db.transaction(() => {
     db.exec(`
+    CREATE TABLE IF NOT EXISTS rate_limit_windows (
+      scope TEXT NOT NULL,
+      client_key TEXT NOT NULL,
+      hits INTEGER NOT NULL CHECK (hits >= 0),
+      expires_at INTEGER NOT NULL,
+      PRIMARY KEY (scope, client_key)
+    ) STRICT;
+
+    CREATE INDEX IF NOT EXISTS rate_limit_expiry ON rate_limit_windows(expires_at);
+
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY NOT NULL,
       email TEXT NOT NULL UNIQUE
@@ -90,9 +100,22 @@ export function initializeSchema(db: Database.Database): void {
         REFERENCES documents(case_id, id) ON DELETE CASCADE
     ) STRICT;
 
+    CREATE TABLE IF NOT EXISTS objection_citations (
+      case_id TEXT NOT NULL,
+      objection_id INTEGER NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('notice', 'policy')),
+      document_id INTEGER NOT NULL,
+      page_number INTEGER NOT NULL CHECK (page_number > 0),
+      extract TEXT NOT NULL,
+      PRIMARY KEY (case_id, objection_id, role),
+      FOREIGN KEY (case_id, objection_id) REFERENCES objections(case_id, id) ON DELETE CASCADE,
+      FOREIGN KEY (case_id, document_id) REFERENCES documents(case_id, id) ON DELETE CASCADE
+    ) STRICT;
+
     CREATE TABLE IF NOT EXISTS audit_logs (
       id INTEGER PRIMARY KEY,
       case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+      actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
       action TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     ) STRICT;
@@ -112,6 +135,9 @@ export function initializeSchema(db: Database.Database): void {
     `);
     if (!db.prepare("SELECT 1 FROM pragma_table_info('cases') WHERE name = 'user_id'").get()) {
       db.exec("ALTER TABLE cases ADD COLUMN user_id TEXT REFERENCES users(id)");
+    }
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('audit_logs') WHERE name = 'actor_user_id'").get()) {
+      db.exec("ALTER TABLE audit_logs ADD COLUMN actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL");
     }
     if (!db.prepare("SELECT 1 FROM pragma_table_info('documents') WHERE name = 'page_count'").get()) {
       db.exec("ALTER TABLE documents ADD COLUMN page_count INTEGER CHECK (page_count > 0)");

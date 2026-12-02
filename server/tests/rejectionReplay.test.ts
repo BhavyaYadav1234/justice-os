@@ -73,6 +73,12 @@ describe("replayRejectionRound", () => {
     },
   );
 
+  it("does not match different ground keys with the same wording", () => {
+    const objection = { objectionKey: "unrelated-ground", description: "Original invoice missing" };
+    expect(replayRejectionRound(db, { ...round, objections: [objection] }))
+      .toEqual([{ objection, flag: null, priorCorrections: [] }]);
+  });
+
   it("does not flag a ground marked addressed after the new rejection", () => {
     db.exec("UPDATE objections SET addressed_at = '2026-09-13' WHERE addressed_at IS NOT NULL");
     expect(replayRejectionRound(db, round)[0].flag).toBeNull();

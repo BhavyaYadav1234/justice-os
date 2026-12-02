@@ -36,3 +36,23 @@ it("reuses tokens within an analysis and preserves literal or unknown tokens", (
   expect(redactor.rehydrate("[REDACTED_PAN_9]")).toBe("[REDACTED_PAN_9]");
   expect(createPiiRedactor([]).rehydrate("[REDACTED_PAN_2]")).toBe("[REDACTED_PAN_2]");
 });
+
+it("keeps token maps isolated across separate analyses", () => {
+  const firstText = "PAN ABCDE1234F";
+  const secondText = "PAN ABCDE4321F";
+  const first = createPiiRedactor([firstText]);
+  const second = createPiiRedactor([secondText]);
+  const masked = first.redact(firstText);
+  expect(second.rehydrate(masked)).toBe(masked);
+  expect(second.redact(secondText)).toBe(masked);
+  expect(second.rehydrate(masked)).toBe(secondText);
+  expect(first.rehydrate(masked)).toBe(firstText);
+});
+
+it("masks labeled personal and claim fields and standalone email addresses", () => {
+  const text = "Patient name: Synthetic User\nClaim number: CLAIM-901\nContact: test@example.test";
+  const redactor = createPiiRedactor([text]);
+  const masked = redactor.redact(text);
+  expect(masked).toBe("[REDACTED_PERSONAL_1]\n[REDACTED_PERSONAL_2]\nContact: [REDACTED_CONTACT_1]");
+  expect(redactor.rehydrate(masked)).toBe(text);
+});

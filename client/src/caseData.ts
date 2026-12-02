@@ -1,51 +1,15 @@
-export interface Citation {
-  documentId: string;
-  pageNumber: number;
-  extract: string;
+import { caseReply, readApiReply, type CaseData, type Objection } from "../../server/src/apiContracts";
+export type { CaseData, Citation, Evidence, Objection } from "../../server/src/apiContracts";
+
+export function currentRound(data: CaseData) {
+  return data.rounds.at(-1) ?? data.rounds[0];
 }
-export interface Objection {
-  objectionKey: string;
-  category: string;
-  description: string;
-  addressedAt: string | null;
-  ruleVerification: string;
-  rule: Citation | null;
-}
-export interface Round {
-  roundNumber: number;
-  rejectionDate: string;
-  submittedAt: string | null;
-  correctiveAction: string | null;
-  objections: readonly Objection[];
-}
-export interface CaseDocument {
-  id: string;
-  filename: string;
-  kind: string;
-  roundNumber: number | null;
-  pages: { pageNumber: number; text: string }[];
-  pdfUrl?: string;
-}
-export interface Evidence extends Omit<Citation, "documentId"> {
-  roundNumber: number;
-  objectionKey: string;
-  documentId: string | number;
-}
-export interface CaseData {
-  id: string;
-  displayId?: string;
-  institution: string;
-  desiredOutcome: string;
-  claimAmountPaise: number;
-  disputedAmountPaise: number;
-  isSynthetic: boolean;
-  rounds: Round[];
-  documents: CaseDocument[];
-  evidenceMappings: Evidence[];
-  replay: { objection: Objection; flag: string | null;
-    priorCorrections: { roundNumber: number; documentId: number; submittedAt: string }[] }[];
-  analysisMessage?: string;
-  appealDraft?: string;
+
+export function toPaise(value: FormDataEntryValue | null): number | undefined {
+  if (typeof value !== "string") return;
+  const match = /^(\d{1,12})(?:\.(\d{1,2}))?$/.exec(value);
+  if (!match) return;
+  return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
 }
 
 export const money = (paise: number) => new Intl.NumberFormat("en-IN", {
@@ -66,9 +30,7 @@ export async function fetchCaseAction(caseId: string, path: string, options?: Re
 export async function requestCase(path: string, body?: FormData): Promise<CaseData> {
   const response = await fetch(path, { method: "POST", body });
   if (response.status === 401) window.dispatchEvent(new Event(caseSessionExpired));
-  const result = await response.json().catch(() => null);
-  if (!response.ok || !result) throw new Error(result?.error ?? "Could not load the case. Try again.");
-  return result;
+  return readApiReply(response, caseReply, "Could not load the case. Try again.");
 }
 
 export function missingEvidence(objection: Objection, hasEvidence: boolean) {

@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { CaseCreation } from "./CaseCreation";
 import { Workspace } from "./Workspace";
 import { caseSessionExpired, requestCase, type CaseData } from "./caseData";
-import { authRequest, Login, type SessionUser } from "./Login";
+import { fetchSession, logout, Login, type SessionUser } from "./Login";
 import "./styles.css";
 
 interface Session {
@@ -20,7 +20,7 @@ function App() {
 
   useEffect(() => {
     let current = true;
-    authRequest<Session>("session").then((result) => {
+    fetchSession().then((result) => {
       if (current) setSession(result);
     }).catch(() => {
       if (current) setSessionError("Could not check your session.");
@@ -38,7 +38,7 @@ function App() {
     setSigningOut(true);
     setSessionError("");
     try {
-      await authRequest("logout", {});
+      await logout();
       setSession((current) => current && { ...current, user: null });
     } catch {
       setSessionError("Could not sign out. Try again.");
