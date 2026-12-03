@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 
-type CaseAction = "case_created" | "demo_loaded" | "document_uploaded" | "document_downloaded" |
+type CaseAction = "case_created" | "round_added" | "demo_loaded" | "document_uploaded" | "document_downloaded" |
   "analysis_completed" | "analysis_failed" | "analysis_unavailable";
 
 interface CaseAuditEntry {

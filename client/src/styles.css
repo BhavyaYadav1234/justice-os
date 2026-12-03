@@ -71,6 +71,8 @@ input[type=checkbox] { width: 17px; height: 17px; flex: 0 0 auto; accent-color: 
 .dropzone:hover { background: #edf4ff; }
 .dropzone span { font-size: .85rem; color: var(--muted); }
 .uploads { margin-top: 10px; display: grid; gap: 5px; }
+.saved-cases { display: grid; gap: 8px; margin-block: 12px; }
+.saved-cases button { text-align: left; overflow-wrap: anywhere; }
 .uploads li { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto; align-items: center; gap: 8px; font-size: .85rem; padding: 6px; }
 .uploads li > span { overflow-wrap: anywhere; }
 .icon-button { display: inline-grid; place-items: center; width: 36px; height: 36px; color: #475569; border-radius: 8px; }

@@ -1,9 +1,10 @@
+import { type CaseList } from "../../server/src/apiContracts";
 import { Activity, FileCheck2, History, LoaderCircle, LogOut, Plus, Scale } from "lucide-react";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CaseCreation } from "./CaseCreation";
 import { Workspace } from "./Workspace";
-import { caseSessionExpired, requestCase, type CaseData } from "./caseData";
+import { caseSessionExpired, listCases, loadCase, requestCase, type CaseData } from "./caseData";
 import { fetchSession, logout, Login, type SessionUser } from "./Login";
 import "./styles.css";
 
@@ -73,6 +74,36 @@ function CaseApp({ onLogout, signingOut, sessionError }: {
   const [deletionStatus, setDeletionStatus] = useState("");
   const [loadingDemo, setLoadingDemo] = useState(false);
   const [error, setError] = useState("");
+
+  const [saved, setSaved] = useState<CaseList | null>(null);
+  const [savedBusy, setSavedBusy] = useState(false);
+  const [savedError, setSavedError] = useState("");
+
+  useEffect(() => {
+    if (activeCase) return;
+    const controller = new AbortController();
+    setSavedError("");
+    void listCases(null, controller.signal).then(setSaved).catch(() => {
+      if (!controller.signal.aborted) setSavedError("Could not load saved cases.");
+    });
+    return () => controller.abort();
+  }, [activeCase]);
+
+  async function browseSaved(caseId?: string) {
+    setSavedBusy(true);
+    setSavedError("");
+    try {
+      if (caseId) openCase(await loadCase(caseId));
+      else {
+        const page = await listCases(saved?.nextCursor);
+        setSaved({ cases: [...(saved?.cases ?? []), ...page.cases], nextCursor: page.nextCursor });
+      }
+    } catch (cause) {
+      setSavedError(cause instanceof Error ? cause.message : "Could not load saved cases.");
+    } finally {
+      setSavedBusy(false);
+    }
+  }
 
   function openCase(data: CaseData) {
     setDeletionStatus("");
@@ -145,6 +176,17 @@ function CaseApp({ onLogout, signingOut, sessionError }: {
             </div>
           </div>
         </section>
+        {(saved?.cases.length || savedError) ? <section className="creation panel">
+          <div className="section-heading"><h2>Your cases</h2></div>
+          {savedError && <p className="error" role="alert">{savedError}</p>}
+          <ul className="saved-cases">{saved?.cases.map((item) => <li key={item.id}>
+            <button type="button" className="top-action" disabled={savedBusy} onClick={() => void browseSaved(item.id)}>
+              {item.institution} · {item.isSynthetic ? "Synthetic demo" : item.category}
+            </button>
+          </li>)}</ul>
+          {saved?.nextCursor && <button type="button" className="button secondary" disabled={savedBusy}
+            onClick={() => void browseSaved()}>Load more cases</button>}
+        </section> : null}
         <CaseCreation onCreated={openCase} />
       </main>
     )}

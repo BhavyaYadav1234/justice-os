@@ -19,9 +19,10 @@ Choose **Demo Judge Quick-Login** to sign in to a fresh development-only account
 
 ### Analyze your own PDFs
 
-1. Choose **New case**. Enter the institution, rejection notice date, claim amount, disputed amount, and desired outcome.
+1. Choose **New case**. Enter the category, institution, rejection notice date, claimed amount, and approved amount. Add a desired outcome if you have one.
 2. Drop or browse for up to 10 PDFs, at most 10 MB each and 25 MB combined. Mark at least one file as a **Rejection notice**. Classify other files as supporting evidence or policy as appropriate. PDFs with selectable text work best. Scanned pages without a text layer need OCR before upload.
-3. Choose **Create case**. The server extracts text and saves the original PDFs locally. To request automated analysis, start the server with `OPENAI_API_KEY` and open **Review redacted analysis preview** in the case workspace. Review the selected excerpts, then choose **Send reviewed excerpts**. JusticeOS masks recognized identifiers, email addresses, and labeled personal and claim fields. Review is required because other personal details may remain. Approval expires after five minutes and is bound to the case and the exact preview. The token map stays on the server and restores identifiers in the local appeal draft.
+3. Choose **Create case**. The server extracts text and saves the original PDFs locally. To request automated analysis, start the server with `OPENAI_API_KEY` and open **Review redacted analysis preview** in the case workspace. Review the selected excerpts, then choose **Send reviewed excerpts**. JusticeOS masks recognized identifiers, email addresses, and labeled personal and claim fields. Review is required because other personal details may remain. Approval expires after five minutes and is bound to the case and the exact preview. The token map stays on the server and restores identifiers in the local appeal draft. Without an API key, JusticeOS uses a labeled local heuristic to identify common grounds and candidate evidence from PDF text. Policy applicability and deadlines still require human review.
+4. Open the case from **Your cases** and choose **Add Next Rejection Round** in the workspace to upload the next notice and any related evidence or policy. The workspace compares the new grounds with earlier rounds and distinguishes a repeated ground from one with a documented prior correction.
 
 | Environment variable | Default | Purpose |
 | --- | --- | --- |
@@ -173,12 +174,15 @@ flowchart LR
 | `POST /api/auth/demo` | Create an isolated development-only judge session. |
 | `POST /api/cases/load-sample` | Seed or load the offline demo, with objections, extracts, and Replay flags. |
 | `POST /api/cases` | Upload multipart case details and PDFs, create the first round, and return the workspace data. |
+| `GET /api/cases` | List owned cases with cursor pagination. |
+| `GET /api/cases/:caseId` | Read saved case details, rounds, and analysis. |
+| `POST /api/cases/:caseId/rounds` | Upload the next rejection notice and optional evidence and policy PDFs. Accepts an optional updated approved amount, a retry-safe `requestId`, and the `expectedRound` for stale-request detection. |
 | `POST /api/cases/:caseId/analysis-preview` | Prepare owner-only redacted excerpts and a short-lived approval bound to the case revision. |
 | `POST /api/cases/:caseId/analysis` | Validate the owner's approval, run bounded model analysis, and return grounded findings for review. |
 | `GET /api/cases/:caseId/documents/:documentId` | Download an original uploaded PDF associated with the case. |
 | `GET /api/cases/:caseId/audit-log` | Read the owned case’s timestamped actions, newest first. Optional `before` and `limit` query parameters page through older events. |
 | `DELETE /api/cases/:caseId` | Delete the owned case and linked records. Returns `204` after file cleanup or `202` if cleanup is pending. |
 
-The current UI creates the first round for an uploaded case. Use the synthetic case to exercise multi-round Replay. Readiness checklist changes and letter edits are held in the open workspace, so export the package before leaving it.
+Analysis and Replay results are saved for each round. Manual readiness checklist changes and letter edits are held in the open workspace, so export the package before leaving it.
 
 See [SPEC.md](SPEC.md) for the product specification, [AGENTS.md](AGENTS.md) for engineering rules, and [CODEX_EVIDENCE.md](CODEX_EVIDENCE.md) for the development record.

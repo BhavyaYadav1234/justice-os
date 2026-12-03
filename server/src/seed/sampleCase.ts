@@ -164,6 +164,20 @@ export function loadSampleCase(db: Database.Database, userId: string | null = nu
       return { roundNumber, objectionKey, objectionId, documentId, pageNumber: 1, extract };
     });
 
+    const insertPage = db.prepare(`
+      INSERT INTO document_pages (case_id, document_id, page_number, text) VALUES (?, ?, 1, ?)
+      ON CONFLICT(case_id, document_id, page_number) DO NOTHING
+    `);
+    for (const document of pipelineDocuments) insertPage.run(caseId, document.id, document.pages[0].text);
+    const insertPolicy = db.prepare(`
+      INSERT INTO objection_citations (case_id, objection_id, role, document_id, page_number, extract)
+      VALUES (?, ?, 'policy', ?, 1, ?) ON CONFLICT(case_id, objection_id, role) DO NOTHING
+    `);
+    for (const [key, objectionId] of objectionIds) {
+      const extract = ruleExtracts.get(key.slice(key.indexOf(":") + 1));
+      if (extract) insertPolicy.run(caseId, objectionId, documentIds.get("Applicable_reimbursement_rules.pdf"), extract);
+    }
+
     const currentRound = rounds[2];
     return {
       ...claim,

@@ -14,6 +14,7 @@ afterEach(() => db.close());
 
 it("migrates existing cases and audit events without guessing owners or actors", () => {
   db.exec(`
+    DROP INDEX owned_cases_by_creation;
     ALTER TABLE cases DROP COLUMN user_id;
     ALTER TABLE audit_logs DROP COLUMN actor_user_id;
     INSERT INTO cases (id, category, institution, claim_amount_paise, desired_outcome)

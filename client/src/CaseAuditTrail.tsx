@@ -4,11 +4,12 @@ import { fetchCaseAction } from "./caseData";
 import { Modal } from "./ResolutionDrawer";
 
 const actionLabels: Record<string, string> = {
+  round_added: "Rejection round added",
   case_created: "Case created",
   demo_loaded: "Synthetic case loaded",
   document_uploaded: "Document uploaded",
   document_downloaded: "Original document downloaded",
-  analysis_completed: "Automated analysis completed",
+  analysis_completed: "Document analysis completed",
   analysis_failed: "Automated analysis did not complete verification",
   analysis_unavailable: "Automated analysis unavailable",
 };

@@ -31,6 +31,7 @@ describe("replayRejectionRound", () => {
       {
         objection: round.objections[0],
         flag: "recurring_unresolved_objection",
+        priorRounds: [1],
         priorCorrections: [{
           objectionKey: "original-invoice",
           objectionId: expect.any(Number),
@@ -39,7 +40,7 @@ describe("replayRejectionRound", () => {
           submittedAt: "2026-08-15",
         }],
       },
-      { objection: round.objections[1], flag: null, priorCorrections: [] },
+      { objection: round.objections[1], flag: null, priorCorrections: [], priorRounds: [] },
     ]);
     expect(db.prepare("SELECT filename FROM documents WHERE id = ?")
       .pluck().get(result[0].priorCorrections[0].documentId)).toBe("Hospital_invoices.pdf");
@@ -76,7 +77,7 @@ describe("replayRejectionRound", () => {
   it("does not match different ground keys with the same wording", () => {
     const objection = { objectionKey: "unrelated-ground", description: "Original invoice missing" };
     expect(replayRejectionRound(db, { ...round, objections: [objection] }))
-      .toEqual([{ objection, flag: null, priorCorrections: [] }]);
+      .toEqual([{ objection, flag: null, priorCorrections: [], priorRounds: [] }]);
   });
 
   it("does not flag a ground marked addressed after the new rejection", () => {

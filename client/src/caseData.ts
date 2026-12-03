@@ -1,4 +1,4 @@
-import { caseReply, readApiReply, type CaseData, type Objection } from "../../server/src/apiContracts";
+import { caseListReply, caseReply, readApiReply, type CaseData, type Objection } from "../../server/src/apiContracts";
 export type { CaseData, Citation, Evidence, Objection } from "../../server/src/apiContracts";
 
 export function currentRound(data: CaseData) {
@@ -31,6 +31,17 @@ export async function requestCase(path: "/api/cases" | "/api/cases/load-sample",
   const response = await fetch(path, { method: "POST", body, credentials: "include" });
   if (response.status === 401) window.dispatchEvent(new Event(caseSessionExpired));
   return readApiReply(response, caseReply, "Could not load the case. Try again.");
+}
+
+export async function listCases(cursor?: string | null, signal?: AbortSignal) {
+  const query = cursor ? `?before=${encodeURIComponent(cursor)}` : "";
+  const response = await fetch(`/api/cases${query}`, { credentials: "include", signal });
+  if (response.status === 401) window.dispatchEvent(new Event(caseSessionExpired));
+  return readApiReply(response, caseListReply, "Could not load saved cases.");
+}
+
+export async function loadCase(id: string, options?: RequestInit) {
+  return readApiReply(await fetchCaseAction(id, "", options), caseReply, "Could not open the case.");
 }
 
 export function missingEvidence(objection: Objection, hasEvidence: boolean) {

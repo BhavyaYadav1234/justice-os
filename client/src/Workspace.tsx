@@ -1,3 +1,4 @@
+import { CaseCreation } from "./CaseCreation";
 import {
   AlertTriangle, Check, ClipboardList, FileText, FolderOpen, History, LayoutDashboard,
   PackageOpen, Route, ShieldCheck, Trash2,
@@ -78,6 +79,8 @@ export function Workspace({ data: initialData, onHome, onDeleted }: {
 }) {
   const [data, setData] = useState(initialData);
   const [preview, setPreview] = useState<AnalysisPreview | null>(null);
+  const [addingRound, setAddingRound] = useState(false);
+  const [roundBusy, setRoundBusy] = useState(false);
   const [analysisBusy, setAnalysisBusy] = useState(false);
   const [analysisError, setAnalysisError] = useState("");
   const [reviewedEvidence, setReviewedEvidence] = useState<ReadonlySet<string>>(new Set());
@@ -91,7 +94,7 @@ export function Workspace({ data: initialData, onHome, onDeleted }: {
   const [source, setSource] = useState<Citation | null>(null);
   const current = currentRound(data);
   const selectedDocument = source && data.documents.find((document) => document.id === source.documentId);
-  const repeated = data.replay.filter((item) => item.flag === "recurring_unresolved_objection");
+  const repeated = data.replay.filter((item) => item.flag === "recurring_unresolved_objection" || item.priorRounds?.length);
 
   function openEvidence(item: Evidence | Citation) {
     setSource({ ...item, documentId: String(item.documentId) });
@@ -134,18 +137,19 @@ export function Workspace({ data: initialData, onHome, onDeleted }: {
         body: JSON.stringify({ approval: preview.approval }),
       });
       const result = await readApiReply(response, analysisReply, "Could not complete the analysis.");
-      const updated: CaseData = {
-        ...data, ...result, analysisAvailable: false,
-        rounds: [{ ...current, objections: result.objections }],
-      };
-      setLetter((value) => value === initialLetter(data) ? initialLetter(updated) : value);
-      setData(updated);
+      updateCase(result.case);
       setPreview(null);
     } catch (error) {
       setAnalysisError(error instanceof Error ? error.message : "Could not complete the analysis.");
     } finally {
       setAnalysisBusy(false);
     }
+  }
+
+  function updateCase(updated: CaseData) {
+    setLetter((value) => value === initialLetter(data) ? initialLetter(updated) : value);
+    setReviewedEvidence(new Set());
+    setData(updated);
   }
 
   function evidenceButton(item: Evidence | Citation, index: number) {
@@ -161,8 +165,11 @@ export function Workspace({ data: initialData, onHome, onDeleted }: {
     <header className="workspace-heading">
       <div><div className="case-labels"><span className="mono">{data.displayId ?? data.id}</span>
         {data.isSynthetic && <span className="badge blue">Synthetic demo</span>}</div>
-        <h1>Medical reimbursement</h1><p>{data.institution}</p></div>
+        <h1>{data.category ?? "Medical reimbursement"}</h1><p>{data.institution}</p></div>
       <div className="workspace-actions">
+        <button type="button" className="button secondary" disabled={analysisBusy} onClick={() => setAddingRound(true)}>
+          Add Next Rejection Round
+        </button>
         <button type="button" className="button secondary" aria-expanded={auditOpen} onClick={() => setAuditOpen(true)}>
           <History size={18} />Case Audit Trail
         </button>
@@ -179,7 +186,8 @@ export function Workspace({ data: initialData, onHome, onDeleted }: {
       <div className="analysis-main">
         <section className="amount panel">
           <div><p>Disputed amount</p><strong>{money(data.disputedAmountPaise)}</strong>
-            <span>of {money(data.claimAmountPaise)} claimed</span></div>
+            <span>of {money(data.claimAmountPaise)} claimed
+              {data.approvedAmountPaise != null && ` · ${money(data.approvedAmountPaise)} approved`}</span></div>
           <span className="amount-round">Round {current.roundNumber} <span>·</span> {dateLabel(current.rejectionDate)}</span>
         </section>
         <section className="objections">
@@ -188,11 +196,13 @@ export function Workspace({ data: initialData, onHome, onDeleted }: {
           {data.analysisAvailable && <button className="button secondary" type="button"
             disabled={analysisBusy} onClick={() => void reviewAnalysis()}>Review redacted analysis preview</button>}
           {analysisError && !preview && <p role="alert" className="error">{analysisError}</p>}
+          {data.financialComparison?.discrepancies.some(({ code }) => code === "approved_exceeds_claimed") &&
+            <p className="error">The approved amount exceeds the claimed amount. Check both figures.</p>}
           {data.analysisMessage && <p className="panel empty">{data.analysisMessage}</p>}
           {!data.analysisMessage && current.objections.length === 0 && <p className="panel empty">No objections are available to review.</p>}
           {current.objections.map((item) => {
             const evidence = matchingEvidence(data, current.roundNumber, item.objectionKey);
-            const reviewed = reviewedEvidence.has(item.objectionKey) || data.isSynthetic && evidence.length > 0;
+            const reviewed = reviewedEvidence.has(item.objectionKey) || data.isSynthetic && !current.analysisMode && evidence.length > 0;
             const missing = missingEvidence(item, reviewed);
             const recurring = repeated.some((entry) => entry.objection.objectionKey === item.objectionKey);
             return <article className={`panel objection ${recurring ? "recurring" : ""}`} key={item.objectionKey}>
@@ -211,7 +221,7 @@ export function Workspace({ data: initialData, onHome, onDeleted }: {
           })}
         </section>
       </div>
-      <Readiness key={current.objections.length} data={data} onEvidenceReview={(key, checked) => {
+      <Readiness key={`${current.roundNumber}-${current.analysisMode}`} data={data} onEvidenceReview={(key, checked) => {
         setReviewedEvidence((previous) => {
           const next = new Set(previous);
           if (checked) next.add(key);
@@ -220,6 +230,14 @@ export function Workspace({ data: initialData, onHome, onDeleted }: {
         });
       }} />
     </div>
+    {addingRound && <Modal title="Add Next Rejection Round" busy={roundBusy} onClose={() => setAddingRound(false)}>
+      <CaseCreation onBusyChange={setRoundBusy} nextRound={{ caseId: data.id, earliestDate: current.rejectionDate, currentRound: current.roundNumber }} onCreated={(updated) => {
+        updateCase(updated);
+        setAddingRound(false);
+        setAnalysisError("");
+        setTab(updated.analysisAvailable ? "Case analysis" : "Rejection Replay");
+      }} />
+    </Modal>}
     {tab === "Rejection Replay" && <section className="replay-view">
       <div className="section-heading"><span className="icon-box"><History size={21} /></span><div>
         <h2>Rejection Replay</h2><p>Compare rejection grounds and corrective submissions across rounds.</p></div></div>

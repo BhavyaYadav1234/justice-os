@@ -5,7 +5,7 @@ import { createGroundingGuard } from "./citationGrounding.js";
 import { recordCaseAction } from "./caseAudit.js";
 import { HttpError } from "../security/httpError.js";
 
-type Analysis = Awaited<ReturnType<typeof runRejectionPipeline>>;
+type Analysis = Omit<Awaited<ReturnType<typeof runRejectionPipeline>>, "financialComparison" | "requiresHumanReview">;
 export type StoredDocument = PipelineDocument & { filename: string };
 
 export function saveAnalysis(
@@ -22,7 +22,7 @@ export function saveAnalysis(
     const document = byId.get(source.documentId);
     return document !== undefined && guard(analysis.restoreCitation(source), document, allowedKinds) === "Grounded";
   };
-  const valid = analysis.objections.every(({ notice }) => grounded(notice, ["rejection_notice"])) &&
+  const valid = analysis.objections.every(({ notice }) => byId.get(notice.documentId)?.currentNotice === true && grounded(notice, ["rejection_notice"])) &&
     analysis.evidenceMappings.every(({ source }) => grounded(source, ["supporting"])) &&
     analysis.policyFindings.every(({ rule }) => !rule || grounded(rule, ["policy"])) &&
     analysis.contradictions.every(({ source }) => grounded(source, ["supporting", "rejection_notice"]));
@@ -55,18 +55,19 @@ export function saveAnalysis(
     if (rule) saveCitation("policy", rule);
     return {
       objectionKey: item.objectionKey, category: item.category, description: item.notice.extract,
-      addressedAt: null, ruleVerification: VERIFICATION_REQUIRED, notice: item.notice, rule,
+      addressedAt: null, ruleVerification: VERIFICATION_REQUIRED as typeof VERIFICATION_REQUIRED, notice: item.notice, rule,
     };
   });
   const evidenceMappings = analysis.evidenceMappings.map(({ objectionKey, source }) => {
     const objectionId = ids.get(objectionKey);
     if (objectionId === undefined) throw new Error("Grounded evidence has no persisted objection");
-    insertEvidence.run(caseId, objectionId, source.documentId, source.pageNumber, source.extract);
+    const local = analysis.restoreCitation(source);
+    insertEvidence.run(caseId, objectionId, local.documentId, local.pageNumber, local.extract);
     return { roundNumber: round.number, objectionKey, objectionId, ...source };
   });
   recordCaseAction(db, caseId, actor, "analysis_completed");
   return {
-    objections, evidenceMappings, appealDraft: analysis.appealDraft,
+    objections, evidenceMappings, appealDraft: analysis.appealDraft, contradictions: analysis.contradictions,
     analysisMessage: analysis.sourceVerification ??
       (objections.length ? "" : "No objection extracts were identified. Review the original notice."),
   };

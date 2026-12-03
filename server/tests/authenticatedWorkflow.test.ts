@@ -19,6 +19,7 @@ let app: ReturnType<typeof createApp>;
 const origin = "http://localhost:5173";
 
 beforeEach(async () => {
+  vi.stubEnv("OPENAI_API_KEY", undefined);
   root = await mkdtemp(join(tmpdir(), "justice-os-workflow-"));
   uploads = join(root, "uploads");
   db = new Database(join(root, "test.sqlite"));
@@ -116,7 +117,7 @@ it("signs in, creates a PDF case, computes readiness from API data, replays thre
   expect(original.body).toEqual(pdf);
   const { body: audit } = await agent.get(`${uploadedPath}/audit-log`).expect(200);
   expect(audit.entries.map(({ action }: { action: string }) => action)).toEqual([
-    "document_downloaded", "document_uploaded", "case_created",
+    "document_downloaded", "analysis_completed", "document_uploaded", "case_created",
   ]);
   for (const entry of audit.entries) expect(new Date(entry.timestamp).toISOString()).toBe(entry.timestamp);
 
@@ -151,6 +152,11 @@ it("signs in, creates a PDF case, computes readiness from API data, replays thre
   expect(await readdir(uploads)).toEqual([]);
   await agent.get(created.documents[0].pdfUrl).expect(404);
   await agent.get(`${uploadedPath}/audit-log`).expect(404);
+  const { body: extendedDemo } = await agent.post(`${demoPath}/rounds`)
+    .field("rejectionDate", "2026-09-30").field("kind", "rejection_notice")
+    .attach("documents", pdf, "demo-next.pdf").expect(201);
+  expect(extendedDemo.rounds).toHaveLength(4);
+  expect(extendedDemo.replay[0]).toMatchObject({ priorRounds: [1, 3], flag: "recurring_unresolved_objection" });
   await agent.delete(demoPath).expect(204);
   for (const id of [created.id, demo.id]) {
     expect(db.prepare("SELECT id FROM cases WHERE id = ?").get(id)).toBeUndefined();
@@ -198,6 +204,78 @@ it("restores the uploaded PDF and all case records if SQLite aborts the DELETE",
   await agent.delete(path).expect(204);
   expect(await readdir(uploads)).toEqual([]);
 });
+
+it("analyzes custom PDF uploads offline, stores source coordinates, and replays a new rejection", async () => {
+  const { agent } = await registerAndLogin("offline-analysis@example.test");
+  const notice = "PAN ABCDE1234F: Original invoice missing.";
+  const supporting = "Original invoice received.";
+  const policy = "Attach the original invoice.";
+  const { body: created } = await agent.post("/api/cases")
+    .field("category", "Health insurance")
+    .field("institution", "Synthetic insurer")
+    .field("claimAmountPaise", "100000")
+    .field("approvedAmountPaise", "25000")
+    .field("rejectionDate", "2026-09-12")
+    .field("kind", "rejection_notice")
+    .attach("documents", noticePdf(notice), "notice.pdf")
+    .field("kind", "supporting")
+    .attach("documents", noticePdf(supporting), "invoice.pdf")
+    .field("kind", "policy")
+    .attach("documents", noticePdf(policy), "policy.pdf")
+    .expect(201);
+
+  const data = caseReply.parse(created);
+  expect(data).toMatchObject({
+    category: "Health insurance", analysisMode: "heuristic_fallback", analysisAvailable: false,
+    requiresHumanReview: true, approvedAmountPaise: 25_000, disputedAmountPaise: 75_000,
+    financialComparison: { expectedDisputedPaise: 75_000, checks: { disputed_balance: "missing_input" } },
+    chronology: { normalizedEvents: { rejection: "2026-09-12" }, deadline: { status: "Verification required" } },
+    readiness: { score: 10 },
+    rounds: [{ objections: [{ objectionKey: "original-invoice", ruleVerification: "Verification required",
+      notice: { documentId: data.documents[0].id, pageNumber: 1, extract: "PAN [REDACTED_PAN_1]: Original invoice missing." },
+      rule: { documentId: data.documents[2].id, pageNumber: 1, extract: policy },
+    }] }],
+    evidenceMappings: [{ documentId: data.documents[1].id, pageNumber: 1, extract: supporting }],
+  });
+  expect(db.prepare("SELECT COUNT(*) FROM document_pages WHERE case_id = ?").pluck().get(data.id)).toBe(6);
+  expect(db.prepare("SELECT extract FROM objection_citations WHERE case_id = ? AND role = 'notice'")
+    .pluck().get(data.id)).toBe(notice);
+
+  const path = `/api/cases/${data.id}`;
+  const requestId = "8d0f99ad-9cbb-4921-8365-4ef56c100b01";
+  const nextPdf = noticePdf("The original invoice was not attached.");
+  const uploadNext = (rejectionDate: string, id = requestId) => agent.post(`${path}/rounds`)
+    .field("requestId", id).field("expectedRound", "1").field("rejectionDate", rejectionDate).field("approvedAmountPaise", "40000").field("kind", "rejection_notice")
+    .attach("documents", nextPdf, "next.pdf");
+  await uploadNext("2026-08-01").expect(409);
+  expect(await readdir(join(uploads, data.id))).toHaveLength(3);
+  const { body: updated } = await uploadNext("2026-09-20").expect(201);
+  expect(updated).toMatchObject({
+    analysisMode: "heuristic_fallback", approvedAmountPaise: 40_000, disputedAmountPaise: 60_000,
+    rounds: [{ roundNumber: 1, objections: data.rounds[0].objections }, {
+      roundNumber: 2, objections: [{ objectionKey: "original-invoice" }],
+    }],
+    replay: [{ objection: { objectionKey: "original-invoice" }, priorRounds: [1], priorCorrections: [], flag: null }],
+  });
+  expect(updated.documents).toHaveLength(4);
+  expect((await uploadNext("2026-09-20").expect(201)).body).toEqual(updated);
+  await uploadNext("2026-09-21").expect(409);
+  await uploadNext("2026-09-21", "989950dd-f98c-4a6c-bb51-b99e279759cd").expect(409);
+  expect(await readdir(join(uploads, data.id))).toHaveLength(4);
+  const { body: reloaded } = await agent.get(path).expect(200);
+  expect(reloaded).toEqual(updated);
+  expect(db.prepare("SELECT COUNT(*) FROM round_results WHERE case_id = ?").pluck().get(data.id)).toBe(2);
+  const { agent: other } = await registerAndLogin("not-the-owner@example.test");
+  await other.post(`${path}/rounds`).expect(403);
+  await other.get("/api/cases").expect(200, { cases: [], nextCursor: null });
+  await agent.get("/api/cases").expect(200, {
+    cases: [{ id: data.id, category: "Health insurance", institution: "Synthetic insurer", isSynthetic: false }],
+    nextCursor: null,
+  });
+  await agent.delete(path).expect(204);
+  expect(db.prepare("SELECT COUNT(*) FROM round_results WHERE case_id = ?").pluck().get(data.id)).toBe(0);
+  expect(db.prepare("SELECT COUNT(*) FROM document_pages WHERE case_id = ?").pluck().get(data.id)).toBe(0);
+}, 15_000);
 
 it("uploads with opt-in, grounds masked AI findings, creates a local draft, and audits the result", async () => {
   const { agent, userId } = await registerAndLogin("analysis@example.test");
@@ -253,6 +331,8 @@ it("uploads with opt-in, grounds masked AI findings, creates a local draft, and 
   expect(modelRequests).toHaveLength(0);
   const { body: result } = await agent.post(`${path}/analysis`).send({ approval: preview.approval }).expect(200);
   expect(modelRequests).toHaveLength(5);
+  expect(result.case.analysisMode).toBe("structured_outputs");
+  expect((await agent.get(path).expect(200)).body).toEqual(result.case);
   for (const modelRequest of modelRequests) {
     expect(modelRequest.messages[1].content).toContain(maskedNotice);
     expect(modelRequest.messages[1].content).not.toContain(rawIdentifier);
@@ -276,6 +356,25 @@ it("uploads with opt-in, grounds masked AI findings, creates a local draft, and 
     ["analysis_completed", userId], ["document_uploaded", userId],
     ["document_uploaded", userId], ["document_uploaded", userId], ["case_created", userId],
   ]);
+  const { body: nextRound } = await agent.post(`${path}/rounds`)
+    .field("rejectionDate", "2026-09-20").field("kind", "rejection_notice")
+    .attach("documents", noticePdf(noticeText), "next-notice.pdf").expect(201);
+  expect(nextRound.analysisMode).toBe("pending_review");
+  await agent.post(`${path}/analysis`).send({ approval: preview.approval }).expect(409);
+  expect(modelRequests).toHaveLength(5);
+
+  expectedNoticeId = nextRound.documents.at(-1).id;
+  modelRequests.length = 0;
+  const nextPreview = await agent.post(`${path}/analysis-preview`).expect(200);
+  const nextAnalysis = await agent.post(`${path}/analysis`).send({ approval: nextPreview.body.approval }).expect(200);
+  expect(modelRequests).toHaveLength(5);
+  expect(nextAnalysis.body.case).toMatchObject({
+    analysisMode: "structured_outputs",
+    rounds: [{ roundNumber: 1, objections: result.objections }, { roundNumber: 2, objections: [{
+      objectionKey, notice: { documentId: expectedNoticeId },
+    }] }],
+    replay: [{ priorRounds: [1] }],
+  });
   await agent.delete(path).expect(204);
   expect(Object.values(linkedCounts(created.id))).toEqual([0, 0, 0, 0, 0, 0]);
   expect(await readdir(uploads)).toEqual([]);

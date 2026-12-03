@@ -16,7 +16,7 @@ export function caseChecklistItems(data: CaseData) {
     ],
     rejectionGroundsAddressed: grounds.map((item) => ({ label: item.description, initial: Boolean(item.addressedAt) })),
     supportingEvidenceMapped: grounds.map((item) => ({
-      label: item.description, initial: data.isSynthetic && matchingEvidence(data, current.roundNumber, item.objectionKey).length > 0,
+      label: item.description, initial: data.isSynthetic && !current.analysisMode && matchingEvidence(data, current.roundNumber, item.objectionKey).length > 0,
     })),
     rulesVerified: grounds.map((item) => ({ label: item.description, initial: item.ruleVerification === "Verified" })),
   };

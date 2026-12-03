@@ -1,7 +1,8 @@
 import type Database from "better-sqlite3";
-import { lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { closeSync, openSync, lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, resolve } from "node:path";
+import { HttpError } from "./httpError.js";
 
 export const safeCaseId = /^[A-Za-z0-9-]+$/;
 
@@ -27,7 +28,9 @@ export function createUploadStorage(db: Database.Database, root: string) {
   const namespace = createHash("sha256").update(resolve(db.name)).digest("hex").slice(0, 24);
   const prefix = `.upload-${namespace}-`;
   const marker = `.pending-${namespace}`;
+  const roundPrefix = `round-${namespace}-`;
   const ownsDirectory = db.prepare("SELECT 1 FROM cases WHERE id = ?");
+  const storedPath = db.prepare("SELECT 1 FROM documents WHERE case_id = ? AND storage_path = ?");
   const recover = db.transaction(() => {
     let entries;
     try {
@@ -41,15 +44,26 @@ export function createUploadStorage(db: Database.Database, root: string) {
       const directory = resolve(absoluteRoot, entry.name);
       if (entry.name.startsWith(prefix)) {
         rmSync(directory, { recursive: true, force: true });
-      } else if (safeCaseId.test(entry.name) && readdirSync(directory).includes(marker)) {
-        if (ownsDirectory.get(entry.name)) rmSync(resolve(directory, marker), { force: true });
-        else rmSync(directory, { recursive: true, force: true });
+      } else if (safeCaseId.test(entry.name)) {
+        const names = readdirSync(directory);
+        if (names.includes(marker)) {
+          if (ownsDirectory.get(entry.name)) rmSync(resolve(directory, marker), { force: true });
+          else {
+            rmSync(directory, { recursive: true, force: true });
+            continue;
+          }
+        }
+        for (const name of names) {
+          if (!name.startsWith(roundPrefix) || !/^[a-f0-9-]{36}\.pdf$/.test(name.slice(roundPrefix.length))) continue;
+          const path = resolve(directory, name);
+          if (!storedPath.get(entry.name, path)) rmSync(path, { force: true });
+        }
       }
     }
   });
   recover.immediate();
 
-  return function persist<T>(caseId: string, files: readonly Buffer[], save: (paths: string[]) => T) {
+  function persist<T>(caseId: string, files: readonly Buffer[], save: (paths: string[]) => T) {
     const stage = resolve(absoluteRoot, prefix + caseId);
     const live = resolve(absoluteRoot, caseId);
     const names = files.map((_, index) => `${index + 1}.pdf`);
@@ -86,4 +100,60 @@ export function createUploadStorage(db: Database.Database, root: string) {
     }
     return saved;
   };
+  function append<T>(
+    caseId: string, files: readonly Buffer[], check: () => T | undefined, save: (paths: string[]) => T,
+  ) {
+    if (!safeCaseId.test(caseId)) throw new Error("Invalid case directory");
+    const live = resolve(absoluteRoot, caseId);
+    const written: string[] = [];
+    let madeDirectory = false;
+    try {
+      return db.transaction(() => {
+        if (!ownsDirectory.get(caseId)) throw new HttpError(404, "Resource not found.");
+        const alreadySaved = check();
+        if (alreadySaved !== undefined) return alreadySaved;
+        mkdirSync(absoluteRoot, { recursive: true, mode: 0o700 });
+        try {
+          mkdirSync(live, { mode: 0o700 });
+          madeDirectory = true;
+        } catch (error) {
+          if (!(error instanceof Error && "code" in error && error.code === "EEXIST") ||
+              !lstatSync(live).isDirectory()) throw error;
+        }
+        for (const file of files) {
+          const path = resolve(live, `${roundPrefix}${randomUUID()}.pdf`);
+          const descriptor = openSync(path, "wx", 0o600);
+          written.push(path);
+          try {
+            writeFileSync(descriptor, file);
+          } finally {
+            closeSync(descriptor);
+          }
+        }
+        return save(written);
+      }).immediate();
+    } catch (error) {
+      for (const path of written) {
+        try {
+          rmSync(path, { force: true });
+        } catch {
+          console.error("Could not clean up an uncommitted round upload");
+        }
+      }
+      if (madeDirectory) {
+        try {
+          rmdirSync(live);
+        } catch (cleanupError) {
+          if (!(cleanupError instanceof Error && "code" in cleanupError &&
+                ["ENOENT", "ENOTEMPTY"].includes(String(cleanupError.code)))) {
+            console.error("Could not remove an empty directory after a round upload failed");
+          }
+        }
+      }
+      throw error;
+    }
+  }
+
+  return Object.assign(persist, { append });
+
 }

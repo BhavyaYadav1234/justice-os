@@ -36,6 +36,7 @@ export function initializeSchema(db: Database.Database): void {
       institution TEXT NOT NULL,
       claim_amount_paise INTEGER NOT NULL CHECK (claim_amount_paise >= 0),
       disputed_amount_paise INTEGER CHECK (disputed_amount_paise >= 0),
+      approved_amount_paise INTEGER CHECK (approved_amount_paise >= 0),
       desired_outcome TEXT NOT NULL,
       is_synthetic INTEGER NOT NULL DEFAULT 0 CHECK (is_synthetic IN (0, 1)),
       requires_human_review INTEGER NOT NULL DEFAULT 1 CHECK (requires_human_review IN (0, 1)),
@@ -49,6 +50,8 @@ export function initializeSchema(db: Database.Database): void {
       rejection_date TEXT NOT NULL,
       corrective_action TEXT,
       corrective_evidence_submitted_at TEXT,
+      upload_request_id TEXT,
+      upload_digest TEXT,
       UNIQUE (case_id, round_number),
       UNIQUE (case_id, id)
     ) STRICT;
@@ -65,6 +68,23 @@ export function initializeSchema(db: Database.Database): void {
       UNIQUE (case_id, id),
       FOREIGN KEY (case_id, rejection_round_id)
         REFERENCES rejection_rounds(case_id, id) ON DELETE CASCADE
+    ) STRICT;
+
+    CREATE TABLE IF NOT EXISTS document_pages (
+      case_id TEXT NOT NULL,
+      document_id INTEGER NOT NULL,
+      page_number INTEGER NOT NULL CHECK (page_number > 0),
+      text TEXT NOT NULL,
+      PRIMARY KEY (case_id, document_id, page_number),
+      FOREIGN KEY (case_id, document_id) REFERENCES documents(case_id, id) ON DELETE CASCADE
+    ) STRICT;
+
+    CREATE TABLE IF NOT EXISTS round_results (
+      case_id TEXT NOT NULL,
+      round_id INTEGER NOT NULL,
+      result_json TEXT NOT NULL CHECK (json_valid(result_json)),
+      PRIMARY KEY (case_id, round_id),
+      FOREIGN KEY (case_id, round_id) REFERENCES rejection_rounds(case_id, id) ON DELETE CASCADE
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS objections (
@@ -133,9 +153,23 @@ export function initializeSchema(db: Database.Database): void {
     if (!db.prepare("SELECT 1 FROM pragma_table_info('cases') WHERE name = 'user_id'").get()) {
       db.exec("ALTER TABLE cases ADD COLUMN user_id TEXT REFERENCES users(id)");
     }
+    db.exec("CREATE INDEX IF NOT EXISTS owned_cases_by_creation ON cases (user_id, created_at DESC, id DESC)");
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('cases') WHERE name = 'approved_amount_paise'").get()) {
+      db.exec("ALTER TABLE cases ADD COLUMN approved_amount_paise INTEGER CHECK (approved_amount_paise >= 0)");
+    }
     if (!db.prepare("SELECT 1 FROM pragma_table_info('audit_logs') WHERE name = 'actor_user_id'").get()) {
       db.exec("ALTER TABLE audit_logs ADD COLUMN actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL");
     }
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('rejection_rounds') WHERE name = 'upload_request_id'").get()) {
+      db.exec("ALTER TABLE rejection_rounds ADD COLUMN upload_request_id TEXT");
+    }
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('rejection_rounds') WHERE name = 'upload_digest'").get()) {
+      db.exec("ALTER TABLE rejection_rounds ADD COLUMN upload_digest TEXT");
+    }
+    db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS rejection_round_upload_request
+      ON rejection_rounds (case_id, upload_request_id) WHERE upload_request_id IS NOT NULL
+    `);
     if (!db.prepare("SELECT 1 FROM pragma_table_info('documents') WHERE name = 'page_count'").get()) {
       db.exec("ALTER TABLE documents ADD COLUMN page_count INTEGER CHECK (page_count > 0)");
     }

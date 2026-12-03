@@ -6,6 +6,8 @@ import { json, type Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { rateLimitStore } from "../db/rateLimitStore.js";
 import { z } from "zod";
+import { roundResult } from "../apiContracts.js";
+import { ownedCase, readCase, saveRoundResult } from "../db/caseResults.js";
 import { saveAnalysis, type StoredDocument } from "../db/analysisResults.js";
 import { recordCaseAction } from "../db/caseAudit.js";
 import { resolveCaseFile } from "../security/caseStorage.js";
@@ -28,30 +30,67 @@ export function registerCaseAnalysis(
     standardHeaders: "draft-8", legacyHeaders: false,
     message: { error: "Too many analysis requests. Try again later." },
   });
-  const ownedRound = db.prepare<[string, string], { id: number; number: number }>(`
-    SELECT r.id, r.round_number AS number FROM rejection_rounds r
+  const ownedRound = db.prepare<[string, string], { id: number; number: number; rejectionDate: string }>(`
+    SELECT r.id, r.round_number AS number, r.rejection_date AS rejectionDate FROM rejection_rounds r
     JOIN cases c ON c.id = r.case_id
-    WHERE c.id = ? AND c.user_id = ? AND c.is_synthetic = 0
+    WHERE c.id = ? AND c.user_id = ?
     ORDER BY r.round_number DESC LIMIT 1
   `);
-  const stored = db.prepare<[string, number], {
-    id: string; filename: string; kind: string; path: string;
+  const stored = db.prepare<{ caseId: string; roundId: number }, {
+    id: string; filename: string; kind: string; path: string; current: number;
   }>(`
-    SELECT CAST(id AS TEXT) AS id, filename, kind, storage_path AS path FROM documents
-    WHERE case_id = ? AND rejection_round_id = ? AND storage_path IS NOT NULL ORDER BY id
+    SELECT CAST(id AS TEXT) AS id, filename, kind, storage_path AS path, rejection_round_id = @roundId AS current
+    FROM documents WHERE case_id = @caseId AND storage_path IS NOT NULL AND (
+      rejection_round_id = @roundId OR (
+        rejection_round_id IN (
+          SELECT p.id FROM rejection_rounds p JOIN rejection_rounds r ON r.case_id = p.case_id
+          WHERE p.case_id = @caseId AND r.id = @roundId AND p.round_number < r.round_number
+        ) AND EXISTS (SELECT 1 FROM document_pages p WHERE p.case_id = documents.case_id AND p.document_id = documents.id)
+      )
+    ) ORDER BY current DESC, CASE WHEN kind = 'rejection_notice' THEN 0 ELSE 1 END, id DESC LIMIT 20
   `);
-  const completed = db.prepare("SELECT 1 FROM audit_logs WHERE case_id = ? AND action = 'analysis_completed' LIMIT 1");
+  const pages = db.prepare<[string, string], { pageNumber: number; text: string }>(`
+    SELECT page_number AS pageNumber, text FROM document_pages WHERE case_id = ? AND document_id = ?
+    ORDER BY page_number
+  `);
+  const roundSummary = db.prepare<[string, number], { result_json: string }>(
+    "SELECT result_json FROM round_results WHERE case_id = ? AND round_id = ?",
+  );
+  const legacyCompleted = db.prepare<[string, number]>(`
+    SELECT 1 FROM objections WHERE case_id = ? AND rejection_round_id = ? LIMIT 1
+  `);
+
+  function summary(caseId: string, roundId: number) {
+    const row = roundSummary.get(caseId, roundId);
+    return row && roundResult.parse(JSON.parse(row.result_json));
+  }
+
+  function completed(caseId: string, roundId: number) {
+    const result = summary(caseId, roundId);
+    return result ? result.analysisMode !== "pending_review" : Boolean(legacyCompleted.get(caseId, roundId));
+  }
 
   async function load(caseId: string, actor: string, signal: AbortSignal) {
     if (!process.env.OPENAI_API_KEY) throw new HttpError(503, "Automated analysis is unavailable.");
     const round = ownedRound.get(caseId, actor);
     if (!round) throw new HttpError(404, "Resource not found.");
-    if (completed.get(caseId)) throw new HttpError(409, "This case has already been analyzed.");
-    const rows = stored.all(caseId, round.id);
-    const revision = createHash("sha256").update(JSON.stringify(rows));
-    const files: Buffer[] = [];
+    if (completed(caseId, round.id)) throw new HttpError(409, "This rejection round has already been analyzed.");
+    const rows = stored.all({ caseId, roundId: round.id });
+    const revision = createHash("sha256").update(JSON.stringify([round, rows]));
+    const documents: StoredDocument[] = [];
     let remaining = 25 * 1024 * 1024;
+    const legacy: { document: StoredDocument; bytes: Buffer }[] = [];
     for (const row of rows) {
+      const kind = documentKind.parse(row.kind);
+      const storedPages = pages.all(caseId, row.id);
+      const document: StoredDocument = {
+        id: row.id, filename: row.filename, kind, currentNotice: kind === "rejection_notice" && Boolean(row.current),
+        pages: storedPages,
+      };
+      documents.push(document);
+      if (storedPages.length) continue;
+
+      // Older cases stored only the PDF original.
       const path = resolveCaseFile(root, caseId, row.path);
       if (!path) throw new HttpError(409, "A case document is unavailable.");
       const size = statSync(path).size;
@@ -60,15 +99,12 @@ export function registerCaseAnalysis(
       if (bytes.length !== size) throw new HttpError(409, "A case document changed. Open a new preview.");
       remaining -= bytes.length;
       revision.update(createHash("sha256").update(bytes).digest());
-      files.push(bytes);
+      legacy.push({ document, bytes });
     }
-    const extracted = await extractPdfs(files, signal);
-    const documents: StoredDocument[] = rows.map((row, index) => {
-      const parsed = extracted[index];
-      if (!parsed) throw new Error("Missing extracted document");
-      const kind = documentKind.parse(row.kind);
-      return { id: row.id, filename: row.filename, kind, currentNotice: kind === "rejection_notice", pages: parsed.pages };
-    });
+    if (legacy.length) {
+      const extracted = await extractPdfs(legacy.map(({ bytes }) => bytes), signal);
+      legacy.forEach(({ document }, index) => { document.pages = extracted[index].pages; });
+    }
     return { documents, round, revision: revision.digest("hex"), rows };
   }
 
@@ -115,7 +151,7 @@ export function registerCaseAnalysis(
       const { documents, round, revision, rows } = await load(caseId, actor, signal);
       function ensureCurrentRevision() {
         if (ownedRound.get(caseId, actor)?.id !== round.id ||
-            JSON.stringify(stored.all(caseId, round.id)) !== JSON.stringify(rows) || completed.get(caseId)) {
+            JSON.stringify(stored.all({ caseId, roundId: round.id })) !== JSON.stringify(rows) || completed(caseId, round.id)) {
           throw new HttpError(409, "The case changed during analysis.");
         }
       }
@@ -139,7 +175,23 @@ export function registerCaseAnalysis(
       signal.throwIfAborted();
       const result = db.transaction(() => {
         ensureCurrentRevision();
-        return saveAnalysis(db, caseId, actor, round, documents, analysis);
+        const result = saveAnalysis(db, caseId, actor, round, documents, analysis);
+        const row = ownedCase(db, caseId, actor);
+        const previous = summary(caseId, round.id);
+        if (previous) {
+          row.approvedAmountPaise = previous.financialComparison.approvedPaise;
+          row.disputedAmountPaise = previous.financialComparison.reportedDisputedPaise;
+        }
+        const evaluationDate = previous?.evaluationDate ?? new Date().toISOString().slice(0, 10);
+        const insertPage = db.prepare(`
+          INSERT INTO document_pages (case_id, document_id, page_number, text) VALUES (?, ?, ?, ?)
+          ON CONFLICT(case_id, document_id, page_number) DO NOTHING
+        `);
+        for (const document of documents) {
+          for (const page of document.pages) insertPage.run(caseId, document.id, page.pageNumber, page.text);
+        }
+        saveRoundResult(db, row, round, "structured_outputs", evaluationDate, result);
+        return { ...result, case: readCase(db, caseId, actor) };
       }).immediate();
       response.json(result);
     } finally {
