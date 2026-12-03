@@ -14,8 +14,8 @@ The eight stages describe the engineering lifecycle. The seven stages in the [RE
 | 4 · Test | `89be707` added engine tests, `d44edb3` added the [Supertest workflow](server/tests/authenticatedWorkflow.test.ts), `385ed82` tested later-round Replay, and `adfb208` added a Compose auth regression. | Use synthetic PDF buffers, separate cookie agents, isolated SQLite data, and mocked OpenAI responses. | **Medium** suits focused assertions. **High** suits deriving failure cases for consent, isolation, and rollback. |
 | 5 · Review | `e8daa3f` committed the [security review and remediation](docs/STAGE5_REVIEW.md). | Inspect ingestion budgets, same-origin access, preview binding, citation integrity, and error handling. The review records the OTP-era implementation. | **High** suits reasoning about interactions between independent controls. |
 | 6 · Fix | `0139f4b` fixed the OTP-era proxy and origin checks. `e8daa3f` hardened uploads and approvals. `adfb208` fixed local Compose startup. | Bind consent to the exact preview and require trusted origins. Keep Secure production cookie attributes in local Compose mode. | **Medium** suits the narrow proxy and startup fixes. **High** suits ingestion recovery and consent fixes. |
-| 7 · Document | `ae64f88`, `d44edb3`, and `7b5fb60` are prior documentation commits. This revision updates the [README](README.md), evidence record, license, and environment example. | Explain both startup paths and label historical evidence separately from present behavior. | **Medium** suits checking documentation claims against source and history. |
-| 8 · Automate | `d44edb3` added repeatable Supertest checks. `5edc502` added the [Docker build](Dockerfile) and [Compose startup](docker-compose.yml). `adfb208` added the startup regression. | Use repeatable [test, typecheck, and build scripts](package.json). Scheduled Codex automation and CI have no recorded implementation in the inspected history. | **Medium** suits packaging known checks. **High** would suit unattended credentialed deployment or workflow design. |
+| 7 · Document | `ae64f88`, `d44edb3`, and `7b5fb60` are prior documentation commits. `eb7b8be` completed Stage 7 with the [README](README.md), evidence record, license, and environment example. | Explain both startup paths and label historical evidence separately from present behavior. | **Medium** suits checking documentation claims against source and history. |
+| 8 · Automate | `d44edb3` added repeatable Supertest checks. `5edc502` added the [Docker build](Dockerfile) and [Compose startup](docker-compose.yml). `adfb208` added the startup regression. Stage 8 adds [GitHub Actions CI](.github/workflows/ci.yml) and [the evaluator script](scripts/verify-all.sh). | Check clean installs, both workspaces, Vitest, production builds, and Docker image creation in CI. Run `./scripts/verify-all.sh` for a production smoke test and a separate compiled development-mode judge walkthrough. | **Medium** suits packaging known checks. **High** would suit unattended credentialed deployment or workflow design. |
 
 The effort labels are retrospective recommendations, not recorded settings. Actual Codex effort settings and model IDs are unavailable in the inspected records. The app’s separate runtime model defaults to `gpt-4o-mini`. [Pipeline configuration](server/src/ai/rejectionPipeline.ts)
 
@@ -30,7 +30,7 @@ The effort labels are retrospective recommendations, not recorded settings. Actu
 | Review | Original prompt unavailable. The [review](docs/STAGE5_REVIEW.md) records the issues and verification. |
 | Fix | The Docker command and exact failing startup message are preserved below. |
 | Document | The current Stage 7 request appears verbatim below. |
-| Automate | The containerization prompt appears verbatim below. A separate scheduled automation prompt is unavailable. |
+| Automate | The containerization and Stage 8 CI prompts appear verbatim below. |
 
 ### Build and test prompts
 
@@ -83,6 +83,20 @@ Inspect `git log --oneline`, `AGENTS.md`, `SPEC.md`, `Dockerfile`, `docker-compo
 3. Ensure an MIT `LICENSE` file exists in the root directory and `.env.example` accurately lists all current environment variables (`PORT`, `JWT_SECRET`, `OPENAI_API_KEY`, `NODE_ENV`, `CLIENT_ORIGIN`).
 ```
 
+### Stage 8 prompt
+
+```text
+Complete Stage 8 (Automate) by creating automated CI checks and a one-command evaluator verification script:
+
+1. Create `.github/workflows/ci.yml` triggered on every `push` and `pull_request` to `main`:
+   - Uses `actions/checkout@v4` and `actions/setup-node@v4` (Node 20 with npm cache).
+   - Runs `npm ci`, TypeScript typechecking (`npx tsc --noEmit` across workspaces), the full Vitest test suite (`npm test`), and production builds (`npm run build`).
+   - Also validates that the Docker image builds cleanly (`docker build -t justice-os:ci .`).
+2. Create `scripts/verify-all.sh` (and make it executable with `chmod +x`) so any evaluator or judge can verify the entire prototype with one command:
+   - Checks Node/npm versions, installs dependencies if missing, runs `tsc --noEmit`, runs `npm test`, builds `/client` and `/server`, boots the production server temporarily on a test port with a temporary SQLite path, verifies `GET /api/health` and Demo Judge authentication + `JOS-2026-001` case loading via `curl`, cleans up the background process, and prints a clear pass/fail summary.
+3. Reference `.github/workflows/ci.yml` and `./scripts/verify-all.sh` in `CODEX_EVIDENCE.md` under Stage 8 (Automate).
+```
+
 ## Security and deterministic guardrails
 
 | Control | Implementation and evidence |
@@ -96,7 +110,7 @@ Inspect `git log --oneline`, `AGENTS.md`, `SPEC.md`, `Dockerfile`, `docker-compo
 
 ## Verification
 
-`npm test` passed **116 tests across 14 test files**. Both workspaces passed `npm run typecheck`. The suite covers authentication, owner isolation, multipart uploads, grounding, replay, safe retries, and storage recovery. OpenAI responses are mocked. The Compose troubleshooting session rebuilt and started the container, checked HTTP 200 at the homepage and `/api/health`, and verified SQLite on the bind mount.
+`npm test` passed **116 tests across 14 test files**. Both workspaces passed `npm run typecheck`. The suite covers authentication, owner isolation, multipart uploads, grounding, replay, safe retries, and storage recovery. OpenAI responses are mocked. The Compose troubleshooting session rebuilt and started the container, checked HTTP 200 at the homepage and `/api/health`, and verified SQLite on the bind mount. Stage 8 also verified the evaluator script on Node 20 and Node 22 and the CI Docker build command locally.
 
 ## Screenshots & Session Artifacts
 

@@ -19,7 +19,7 @@ A generic chatbot can summarize a rejection letter. JusticeOS keeps the case his
 
 ## Run locally
 
-You need one of the Node.js versions supported by the root package (22.13+ on the 22.x line, 24.x, or 26.x) and npm. From the repository root:
+You need one of the Node.js versions supported by the root package (20.19+ on the 20.x line, 22.13+ on the 22.x line, 24.x, or 26.x) and npm. From the repository root:
 
 ```bash
 npm install && npm run dev
@@ -74,6 +74,10 @@ In the workspace, **Case Audit Trail** shows timestamped case creation, demo loa
 The **Escalation** tab uses the insurer grievance dates and jurisdiction details you enter during the current workspace session. The latest reimbursement rejection is shown for context. The panel links to the [IRDAI grievance guidance](https://bimabharosa.irdai.gov.in/Home/FAQ) and [Council for Insurance Ombudsmen eligibility guidance](https://www.cioins.co.in/Faqs).
 
 ### Verify or build
+
+For the evaluator walkthrough, run `./scripts/verify-all.sh` from the repository root with Bash and curl. It installs missing dependencies, runs the checks and builds, then uses temporary SQLite storage to verify production serving and the development-only judge flow. The [CI workflow](.github/workflows/ci.yml) also builds the Docker image on pushes and pull requests to `main`.
+
+The individual checks are also available.
 
 ```bash
 npm test
