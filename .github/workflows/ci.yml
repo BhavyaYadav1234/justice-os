@@ -18,11 +18,15 @@ jobs:
         with:
           node-version: '20'
           cache: npm
-      - run: npm ci
+      - name: Install locked dependencies
+        run: npm ci
       - name: Typecheck workspaces and tests
         run: |
           npx tsc --noEmit
           npm run typecheck
-      - run: npm test
-      - run: npm run build
-      - run: docker build -t justice-os:ci .
+      - name: Run Vitest
+        run: npm test
+      - name: Build client and server
+        run: npm run build
+      - name: Build Docker image
+        run: docker build -t justice-os:ci .

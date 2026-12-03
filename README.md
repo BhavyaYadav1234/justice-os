@@ -78,7 +78,7 @@ The **Escalation** tab uses the insurer grievance dates and jurisdiction details
 
 ### Verify or build
 
-For the evaluator walkthrough, run `./scripts/verify-all.sh` from the repository root with Bash and curl. It installs missing dependencies, runs the checks and builds, then uses temporary SQLite storage to verify production serving and the development-only judge flow. The [CI workflow](.github/workflows/ci.yml) also builds the Docker image on pushes and pull requests to `main`.
+For the evaluator walkthrough, run `./scripts/verify-all.sh` from the repository root with Bash and curl. It installs missing dependencies, runs the checks and builds, then uses temporary storage to verify production serving, account registration, and loading `JOS-2026-001`. It checks the judge sign-in in a separate development instance. The [CI workflow](.github/workflows/ci.yml) also builds the Docker image on pushes and pull requests to `main`.
 
 The individual checks are also available.
 

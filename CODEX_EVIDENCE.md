@@ -17,7 +17,7 @@ The eight stages describe the engineering lifecycle. The seven stages in the [RE
 | 5 · Review | `e8daa3f` committed the [security review and remediation](docs/STAGE5_REVIEW.md). | The Codex `/review` scope covered ingestion budgets, same-origin access, preview binding, citation integrity, and error handling. The review records the OTP-era implementation. | **High** suits reasoning about interactions between independent controls. |
 | 6 · Fix | `0139f4b` fixed the OTP-era proxy and origin checks. `e8daa3f` hardened uploads and approvals. `adfb208` fixed local Compose startup. `ec6eca4` fixed bind-mount persistence for SQLite and PDF uploads and added graceful shutdown. | Bind consent to the exact preview and require trusted origins. Resolve both storage paths under `DATA_DIR` and drain requests before closing SQLite. | **Medium** suits the narrow proxy and startup fixes. **High** suits ingestion recovery, consent, and persistent state across container restarts. |
 | 7 · Document | `ae64f88`, `d44edb3`, and `7b5fb60` are prior documentation commits. `eb7b8be` established Stage 7 with the [README](README.md), evidence record, license, and environment example. `c18bf51` updated walkthrough screenshots, and `74e50f0` added the [sample PDFs](samples/). | Explain both startup paths and label historical evidence separately from present behavior. | **Medium** suits checking documentation claims against source and history. |
-| 8 · Automate | `d44edb3` added repeatable Supertest checks. `5edc502` added the [Docker build](Dockerfile) and [Compose startup](docker-compose.yml). `adfb208` added the startup regression. `1d19ebe` added [GitHub Actions CI](.github/workflows/ci.yml) and [the evaluator script](scripts/verify-all.sh). | Check clean installs, both workspaces, Vitest, production builds, and Docker image creation in CI. Run `./scripts/verify-all.sh` for a production smoke test and a separate compiled development-mode judge walkthrough. | **Medium** suits packaging known checks. **High** would suit unattended credentialed deployment or workflow design. |
+| 8 · Automate | `d44edb3` added repeatable Supertest checks. `5edc502` added the [Docker build](Dockerfile) and [Compose startup](docker-compose.yml). `adfb208` added the startup regression. `1d19ebe` added [GitHub Actions CI](.github/workflows/ci.yml) and [the evaluator script](scripts/verify-all.sh). | CI checks clean installs, both workspaces, Vitest, production builds, and Docker image creation. The local verifier registers a user and loads the demo on the compiled production server. It also checks the judge sign-in on a separate development server. | **Medium** suits packaging and verifying established commands and API contracts. |
 
 ### Reasoning-effort discipline
 
@@ -103,6 +103,14 @@ Complete Stage 8 (Automate) by creating automated CI checks and a one-command ev
    - Checks Node/npm versions, installs dependencies if missing, runs `tsc --noEmit`, runs `npm test`, builds `/client` and `/server`, boots the production server temporarily on a test port with a temporary SQLite path, verifies `GET /api/health` and Demo Judge authentication + `JOS-2026-001` case loading via `curl`, cleans up the background process, and prints a clear pass/fail summary.
 3. Reference `.github/workflows/ci.yml` and `./scripts/verify-all.sh` in `CODEX_EVIDENCE.md` under Stage 8 (Automate).
 ```
+
+### Stage 8 CI and local verification
+
+GitHub Actions runs on pushes to `main` and pull requests targeting `main`. The Ubuntu job uses Node 20 with npm caching and runs `npm ci`, `npx tsc --noEmit`, `npm run typecheck`, `npm test`, `npm run build`, and `docker build -t justice-os:ci .`. [CI workflow](.github/workflows/ci.yml)
+
+Run `./scripts/verify-all.sh` from the repository root. It checks prerequisites, installs dependencies if needed, and runs TypeScript, Vitest, and both production builds. The script starts the compiled server on loopback with a fresh temporary `DATA_DIR`. Using curl, it checks `/api/health`, built client serving, account registration (HTTP 201), the resulting session cookie, and the three-round `JOS-2026-001` response with a recurring objection. It verifies that judge sign-in is disabled in production and checks judge sign-in against a separate temporary development instance. Exit traps stop the server and remove temporary files. Failures report the step and exit code. [Evaluator script](scripts/verify-all.sh)
+
+The updated verifier passed on Node 22.22.1 with all 121 Vitest tests passing across 16 files. The local Docker build produced `justice-os:ci`.
 
 ## Security and deterministic guardrails
 

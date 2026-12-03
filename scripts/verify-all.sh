@@ -27,7 +27,7 @@ finish() {
     rm -rf -- "$work_dir"
   fi
   if (( status == 0 )); then
-    printf '\nPASS: dependencies, TypeScript, Vitest, production builds, health, and JOS-2026-001 verified.\n'
+    printf '\nPASS: dependencies, TypeScript, Vitest, production builds, health, registration, and JOS-2026-001 verified.\n'
   else
     printf '\nFAIL: %s (exit %d).\n' "$step" "$status" >&2
   fi
@@ -94,10 +94,11 @@ start_server() {
       listener.close();
     });
   ')
+  # Curl accepts the production Secure session cookie for HTTP on localhost.
   origin="http://localhost:$port"
-  url="http://127.0.0.1:$port"
+  url="$origin"
   server_log="$work_dir/$mode.log"
-  NODE_ENV="$mode" HOST=127.0.0.1 PORT="$port" DATA_DIR="$work_dir" \
+  NODE_ENV="$mode" HOST=127.0.0.1 PORT="$port" DATA_DIR="$work_dir/$mode-data" \
     JWT_SECRET="$secret" CLIENT_ORIGIN="$origin" ALLOW_LOCAL_HTTP=true TRUSTED_PROXY_HOPS=0 OPENAI_API_KEY= \
     node server/dist/index.js >"$server_log" 2>&1 &
   server_pid=$!
@@ -116,7 +117,7 @@ start_server() {
 }
 
 request() {
-  curl --noproxy '*' --silent --show-error --fail --max-time 10 "$@"
+  curl --noproxy '*' --resolve "localhost:$port:127.0.0.1" --silent --show-error --fail --max-time 10 "$@"
 }
 
 step="Smoke-test the compiled production server"
@@ -131,17 +132,17 @@ asset=$(node -e '
   console.log(asset);
 ' "$work_dir/index.html")
 request "$url$asset" >/dev/null
-demo_status=$(curl --noproxy '*' --silent --show-error --max-time 10 -o /dev/null -w '%{http_code}' \
+demo_status=$(curl --noproxy '*' --resolve "localhost:$port:127.0.0.1" --silent --show-error --max-time 10 -o /dev/null -w '%{http_code}' \
   -H "Origin: $origin" -H 'Content-Type: application/json' --data '{}' "$url/api/auth/demo")
 [[ "$demo_status" == 404 ]]
-stop_server
 printf 'PASS: production client, API health, and development-only judge route.\n'
 
-step="Verify judge sign-in and the synthetic case against the compiled server"
-start_server development
-cookie_jar="$work_dir/cookies"
-request -c "$cookie_jar" -H "Origin: $origin" -H 'Content-Type: application/json' \
-  --data '{}' "$url/api/auth/demo" > "$work_dir/judge.json"
+step="Verify production registration and load the synthetic case"
+cookie_jar="$work_dir/production.cookies"
+registration_status=$(request -c "$cookie_jar" -o "$work_dir/registration.json" -w '%{http_code}' \
+  -H "Origin: $origin" -H 'Content-Type: application/json' \
+  --data '{"email":"evaluator@example.test","password":"local-smoke-test-password"}' "$url/api/auth/register")
+[[ "$registration_status" == 201 ]]
 request -b "$cookie_jar" "$url/api/auth/me" > "$work_dir/session.json"
 request -b "$cookie_jar" -H "Origin: $origin" -X POST \
   "$url/api/cases/load-sample" > "$work_dir/sample.json"
@@ -149,13 +150,29 @@ node - "$work_dir" <<'NODE'
 const assert = require("node:assert/strict");
 const { join } = require("node:path");
 const root = process.argv[2];
-const judge = require(join(root, "judge.json")).user;
-assert.match(judge.email, /^judge-.*@judge\.invalid$/);
-assert.deepEqual(require(join(root, "session.json")), { user: judge, development: true });
+const { user } = require(join(root, "registration.json"));
+assert.equal(user.email, "evaluator@example.test");
+assert.deepEqual(require(join(root, "session.json")), { user, development: false });
 const sample = require(join(root, "sample.json"));
 assert.equal(sample.displayId, "JOS-2026-001");
 assert.equal(sample.isSynthetic, true);
 assert.deepEqual(sample.rounds.map(({ roundNumber }) => roundNumber), [1, 2, 3]);
 assert.ok(sample.replay.some(({ flag }) => flag === "recurring_unresolved_objection"));
+NODE
+stop_server
+
+step="Verify development-only judge sign-in"
+start_server development
+cookie_jar="$work_dir/development.cookies"
+request -c "$cookie_jar" -H "Origin: $origin" -H 'Content-Type: application/json' \
+  --data '{}' "$url/api/auth/demo" > "$work_dir/judge.json"
+request -b "$cookie_jar" "$url/api/auth/me" > "$work_dir/judge-session.json"
+node - "$work_dir" <<'NODE'
+const assert = require("node:assert/strict");
+const { join } = require("node:path");
+const root = process.argv[2];
+const { user } = require(join(root, "judge.json"));
+assert.match(user.email, /^judge-.*@judge\.invalid$/);
+assert.deepEqual(require(join(root, "judge-session.json")), { user, development: true });
 NODE
 stop_server
