@@ -12,6 +12,7 @@ export function createApp(
   uploadsDirectory: string,
   auth: Parameters<typeof createAuth>[1] & { origin: string },
   trustedProxyHops?: number,
+  clientDirectory?: string,
 ) {
   initializeSchema(db);
   const { router: authRoutes, requireAuth } = createAuth(db, auth);
@@ -52,6 +53,10 @@ export function createApp(
   };
   app.use("/api/auth", requireSameOrigin, authRoutes);
   app.use("/api/cases", requireAuth, requireSameOrigin, caseRoutes(db, uploadsDirectory, auth.secret));
+  if (!auth.development && clientDirectory) {
+    app.use("/api", (_request, response) => { response.sendStatus(404); });
+    app.use(express.static(clientDirectory));
+  }
   app.use(respondToError);
   return app;
 }

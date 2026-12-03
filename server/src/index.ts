@@ -14,6 +14,7 @@ for (const path of ["../.env", "../../.env"]) {
 }
 
 const port = z.coerce.number().int().min(1).max(65535).parse(process.env.PORT ?? 3001);
+const host = process.env.HOST || "127.0.0.1";
 const databasePath = process.env.DATABASE_PATH ??
   fileURLToPath(new URL("../data/justice-os.sqlite", import.meta.url));
 const { development, origin, secret } = readAuthConfig(process.env, process.argv);
@@ -27,9 +28,10 @@ const uploadsDirectory = databasePath === ":memory:"
   : join(dirname(databasePath), "justice-os-uploads");
 const trustedProxyHops = process.env.TRUSTED_PROXY_HOPS === undefined ? undefined
   : z.coerce.number().int().nonnegative().parse(process.env.TRUSTED_PROXY_HOPS);
-const app = createApp(db, uploadsDirectory, { secret, origin, development }, trustedProxyHops);
+const clientDirectory = development ? undefined : fileURLToPath(new URL("../../client/dist/", import.meta.url));
+const app = createApp(db, uploadsDirectory, { secret, origin, development }, trustedProxyHops, clientDirectory);
 
-const server = app.listen(port, "127.0.0.1", (error) => {
+const server = app.listen(port, host, (error) => {
   if (error) throw error;
   console.log(`JusticeOS API listening on port ${port}`);
 });

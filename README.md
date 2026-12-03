@@ -17,6 +17,17 @@ Open **http://localhost:5173**. The root dev command starts Vite and Express tog
 
 Choose **Demo Judge Quick-Login** to sign in to a fresh development-only account, then choose **Load Demo Case (JOS-2026-001)** to try the workflow without an API key or uploads.
 
+### Run with Docker Compose
+
+Create a root `.env` with `CLIENT_ORIGIN` set to the public HTTPS origin and `JWT_SECRET` set to a high-entropy secret of at least 32 characters. `OPENAI_API_KEY` is optional. Create the bind mount directory before starting Compose so the container can write to it.
+
+```sh
+mkdir -p data
+JUSTICE_UID="$(id -u)" JUSTICE_GID="$(id -g)" docker compose up --build
+```
+
+Express serves the built client and API on port 5000. Point your HTTPS reverse proxy at that port so the browser can use the production session cookie. The SQLite database and uploaded PDFs live in `./data` on the host. Use `docker compose down` to stop the service.
+
 ### Analyze your own PDFs
 
 1. Choose **New case**. Enter the category, institution, rejection notice date, claimed amount, and approved amount. Add a desired outcome if you have one.
