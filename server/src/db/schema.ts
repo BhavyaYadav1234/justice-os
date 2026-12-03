@@ -17,17 +17,11 @@ export function initializeSchema(db: Database.Database): void {
 
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY NOT NULL,
-      email TEXT NOT NULL UNIQUE
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT
     ) STRICT;
 
-    CREATE TABLE IF NOT EXISTS otp_challenges (
-      email TEXT PRIMARY KEY NOT NULL,
-      id TEXT NOT NULL UNIQUE,
-      code_hash BLOB NOT NULL,
-      expires_at INTEGER NOT NULL,
-      attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 3),
-      used INTEGER NOT NULL DEFAULT 0 CHECK (used IN (0, 1))
-    ) STRICT;
+    DROP TABLE IF EXISTS otp_challenges;
 
     CREATE TABLE IF NOT EXISTS auth_sessions (
       id TEXT PRIMARY KEY NOT NULL,
@@ -133,6 +127,9 @@ export function initializeSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS evidence_by_document
       ON evidence_mappings (case_id, document_id);
     `);
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'password_hash'").get()) {
+      db.exec("ALTER TABLE users ADD COLUMN password_hash TEXT");
+    }
     if (!db.prepare("SELECT 1 FROM pragma_table_info('cases') WHERE name = 'user_id'").get()) {
       db.exec("ALTER TABLE cases ADD COLUMN user_id TEXT REFERENCES users(id)");
     }

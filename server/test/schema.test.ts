@@ -34,6 +34,27 @@ it("migrates existing cases and audit events without guessing owners or actors",
     .toThrow(/FOREIGN KEY constraint failed/);
 });
 
+it("retires OTP challenges and preserves legacy account ownership across repeat migrations", () => {
+  db.exec(`
+    ALTER TABLE users DROP COLUMN password_hash;
+    CREATE TABLE otp_challenges (id TEXT PRIMARY KEY NOT NULL) STRICT;
+    INSERT INTO otp_challenges (id) VALUES ('expired-flow');
+    INSERT INTO users (id, email) VALUES ('owner', 'owner@example.test');
+    INSERT INTO auth_sessions (id, user_id, expires_at) VALUES ('session', 'owner', 123);
+    INSERT INTO cases (id, user_id, category, institution, claim_amount_paise, desired_outcome)
+    VALUES ('legacy-account-case', 'owner', 'Medical', 'Legacy office', 0, 'Reimburse');
+  `);
+
+  initializeSchema(db);
+  initializeSchema(db);
+  expect(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'otp_challenges'").get()).toBeUndefined();
+  expect(db.prepare("SELECT id, email, password_hash FROM users").get())
+    .toEqual({ id: "owner", email: "owner@example.test", password_hash: null });
+  expect(db.prepare("SELECT user_id FROM auth_sessions").pluck().get()).toBe("owner");
+  expect(db.prepare("SELECT user_id FROM cases").pluck().get()).toBe("owner");
+  expect(db.pragma("foreign_key_check")).toEqual([]);
+});
+
 it("seeds the synthetic case once and preserves recurring objections across rounds", () => {
   initializeSchema(db);
   seedDemo(db);

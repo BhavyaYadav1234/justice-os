@@ -1,7 +1,7 @@
 import { ArrowRight, KeyRound, Scale } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
-import { loginReply, otpReply, readApiReply, sessionReply, type SessionUser } from "../../server/src/apiContracts";
+import { loginReply, readApiReply, sessionReply, type SessionUser } from "../../server/src/apiContracts";
 export type { SessionUser } from "../../server/src/apiContracts";
 
 async function authFetch(endpoint: string, body?: object) {
@@ -14,7 +14,7 @@ async function authFetch(endpoint: string, body?: object) {
 }
 
 export async function fetchSession() {
-  return readApiReply(await authFetch("session"), sessionReply, "Could not check your session.");
+  return readApiReply(await authFetch("me"), sessionReply, "Could not check your session.");
 }
 
 export async function logout() {
@@ -22,7 +22,7 @@ export async function logout() {
   if (response.status !== 204) throw new Error("Could not sign out.");
 }
 
-async function login(endpoint: "verify-otp" | "demo", body: object) {
+async function login(endpoint: "register" | "login" | "demo", body: object) {
   return readApiReply(await authFetch(endpoint, body), loginReply, "Could not sign in.");
 }
 
@@ -31,8 +31,8 @@ export function Login({ development, onLogin }: {
   onLogin: (user: SessionUser) => void;
 }) {
   const [email, setEmail] = useState("");
-  const [challengeId, setChallengeId] = useState("");
-  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [creatingAccount, setCreatingAccount] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -51,14 +51,8 @@ export function Login({ development, onLogin }: {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void run(async () => {
-      if (challengeId) {
-        const { user } = await login("verify-otp", { challengeId, code });
-        onLogin(user);
-      } else {
-        const challenge = await readApiReply(await authFetch("request-otp", { email: email.trim() }),
-          otpReply, "Could not request a sign-in code.");
-        setChallengeId(challenge.challengeId);
-      }
+      const { user } = await login(creatingAccount ? "register" : "login", { email: email.trim(), password });
+      onLogin(user);
     });
   }
 
@@ -66,37 +60,31 @@ export function Login({ development, onLogin }: {
     <section className="panel auth-card" aria-labelledby="auth-heading">
       <div className="brand"><span><Scale size={22} /></span>Justice<strong>OS</strong></div>
       <div className="auth-heading">
-        <h1 id="auth-heading">{challengeId ? "Enter your sign-in code" : "Sign in to JusticeOS"}</h1>
-        <p>{challengeId
-          ? development ? "Find your six-digit code in the server console. It expires in five minutes."
-            : <>We sent a six-digit code to <strong>{email}</strong>. It expires in five minutes.</>
-          : "Use your email address to request a one-time sign-in code."}</p>
+        <h1 id="auth-heading">{creatingAccount ? "Create your JusticeOS account" : "Sign in to JusticeOS"}</h1>
       </div>
       <form className="auth-form" onSubmit={submit}>
-        {challengeId ? (
-          <label key="code">Verification code
-            <input autoFocus className="otp-input" value={code} inputMode="numeric" autoComplete="one-time-code"
-              pattern="[0-9]{6}" maxLength={6} required
-              onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} />
-          </label>
-        ) : (
-          <label key="email">Email address
-            <input type="email" autoComplete="email" value={email} required maxLength={254}
-              placeholder="you@example.com" onChange={(event) => setEmail(event.target.value)} />
-          </label>
-        )}
+        <label>Email address
+          <input type="email" autoComplete="username" value={email} required maxLength={254}
+            placeholder="you@example.com" onChange={(event) => setEmail(event.target.value)} />
+        </label>
+        <label>Password
+          <input type="password" autoComplete={creatingAccount ? "new-password" : "current-password"}
+            value={password} required minLength={creatingAccount ? 8 : undefined} maxLength={128}
+            aria-describedby={creatingAccount ? "password-hint" : undefined}
+            onChange={(event) => setPassword(event.target.value)} />
+          {creatingAccount && <small id="password-hint">Use at least 8 characters.</small>}
+        </label>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="button primary" disabled={busy} type="submit">
-          {busy ? "Please wait…" : challengeId ? "Verify and sign in" : "Send sign-in code"}<ArrowRight size={17} />
+          {busy ? "Please wait…" : creatingAccount ? "Create Account" : "Sign In"}<ArrowRight size={17} />
         </button>
       </form>
-      {challengeId ? (
-        <button className="top-action auth-back" type="button" disabled={busy} onClick={() => {
-          setChallengeId("");
-          setCode("");
-          setError("");
-        }}>Use another email or request a new code</button>
-      ) : development && (
+      <button className="top-action auth-back" type="button" disabled={busy} onClick={() => {
+        setCreatingAccount(!creatingAccount);
+        setPassword("");
+        setError("");
+      }}>{creatingAccount ? "Already have an account? Sign In" : "New to JusticeOS? Create Account"}</button>
+      {development && (
         <div className="auth-demo">
           <button className="button secondary" disabled={busy} type="button" onClick={() => void run(async () => {
             const { user } = await login("demo", {});

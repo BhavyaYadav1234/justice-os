@@ -7,7 +7,6 @@ export const apiError = z.object({ error: z.string() });
 const user = z.object({ id: z.uuid(), email: z.email() });
 export const loginReply = z.object({ user });
 export const sessionReply = z.object({ user: user.nullable(), development: z.boolean() });
-export const otpReply = z.object({ challengeId: z.uuid() });
 export type SessionUser = z.infer<typeof user>;
 
 const page = z.object({ pageNumber: rowId, text: z.string() });

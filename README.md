@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Open **http://localhost:5173**. The root dev command starts Vite and Express together. Vite proxies `/api` requests to Express on port `3001`. Enter your email and read the six-digit sign-in code in the Express terminal. The code expires in five minutes and locks after three failed attempts. Each email can request a new code once the previous five-minute window ends.
+Open **http://localhost:5173**. The root dev command starts Vite and Express together. Vite proxies `/api` requests to Express on port `3001`. Choose **Create Account** to register with your email and a password of at least eight characters. Use **Sign In** on later visits.
 
 Choose **Demo Judge Quick-Login** to sign in to a fresh development-only account, then choose **Load Demo Case (JOS-2026-001)** to try the workflow without an API key or uploads.
 
@@ -28,14 +28,14 @@ Choose **Demo Judge Quick-Login** to sign in to a fresh development-only account
 | `PORT` | `3001` | Express port. Set it at the root when starting both workspaces so the dev proxy uses the same port. |
 | `DATABASE_PATH` | `server/data/justice-os.sqlite` | SQLite file. Uploaded originals live in the adjacent `justice-os-uploads/` directory. Use `:memory:` for a temporary database when testing. |
 | `OPENAI_API_KEY` | Unset | Optional server-side key for opted-in analysis. Supply it in the process environment and keep it out of client code and Git. |
-| `NODE_ENV` | Production behavior for direct startup | `npm run dev` explicitly opts into development when unset. Deployments require HTTPS authentication cookies and the configured OTP webhook. |
+| `NODE_ENV` | Production behavior for direct startup | `npm run dev` explicitly opts into development when unset. Deployments require HTTPS authentication cookies. |
 | `CLIENT_ORIGIN` | `http://localhost:5173` in development | Trusted frontend origin for credentialed API requests. Required in production as an HTTPS origin. `APP_ORIGIN` remains a fallback. Set this for a custom dev port or hostname. |
 | `JWT_SECRET` | Random per process in development | Required in production. Use a high-entropy secret of at least 32 characters. |
-| `OTP_DELIVERY_URL` | Unset | Required in production. HTTPS webhook that sends the sign-in code to the supplied email address. |
-| `OTP_DELIVERY_TOKEN` | Unset | Optional bearer token for the delivery webhook. |
 | `TRUSTED_PROXY_HOPS` | Unset | Set this only when the API is reachable through a known proxy chain of fixed length. The auth limiter otherwise uses the direct connection's IP. |
 
-The webhook receives a JSON POST with `email` and `code` and must return a 2xx response once it accepts the delivery. Host the client and API on the same HTTPS origin for production.
+Process environment values take precedence over `server/.env` and the root `.env`. Host the client and API on the same HTTPS origin for production.
+
+Existing OTP account IDs, live sessions, and case ownership are preserved. Legacy accounts need a password provisioned after ownership verification before they can sign in with a password. Public registration rejects an email already in use.
 
 Sign-in requests share a limit of 30 per IP every 15 minutes. Case uploads are limited to 10 requests per signed-in user every 15 minutes, before multipart processing. OpenAI analysis requests have a separate limit of five per signed-in user every 15 minutes. Requests above either limit return HTTP 429.
 
@@ -53,7 +53,7 @@ npm run typecheck
 npm run build
 ```
 
-Vitest covers the SQLite schema, deterministic engines, and the analysis pipeline with mocked OpenAI responses. The Supertest workflow exercises the production Express middleware and routers with a temporary SQLite database, local upload storage, and a test OTP delivery callback. It covers OTP sign-in and logout, real multipart PDFs, case ownership, readiness scoring from API data, three-round Replay, the audit trail, and deletion rollback. It runs without external services. [Authenticated workflow tests](server/tests/authenticatedWorkflow.test.ts)
+Vitest covers the SQLite schema, deterministic engines, and the analysis pipeline with mocked OpenAI responses. The Supertest workflow exercises the production Express middleware and routers with a temporary SQLite database, local upload storage, and test accounts. It covers registration, password sign-in, and logout, real multipart PDFs, case ownership, readiness scoring from API data, three-round Replay, the audit trail, and deletion rollback. It runs without external services. [Authenticated workflow tests](server/tests/authenticatedWorkflow.test.ts)
 
 Builds go to `client/dist/` and `server/dist/`. The dev proxy is the default local way to run the full app. A separate deployment must serve the client and route its same-origin `/api` requests to Express.
 
@@ -119,15 +119,14 @@ The readiness score consists of required documents (30), rejection grounds addre
 
 ### Security architecture
 
-Requests pass through Helmet. The sign-in endpoints share an IP rate limit. Mutation routes require a trusted Origin header. Credentialed CORS uses the same allowlist. Development also accepts the loopback hostnames on port 5173. Case routes validate the signed cookie against the server-side session, and routes for existing cases check the authenticated user's ID against the case owner. Missing and foreign cases return the same 404. Logout revokes the session and clears the cookie.
+Requests pass through Helmet. The sign-in endpoints share an IP rate limit. Mutation routes require a trusted Origin header. Credentialed CORS uses the same allowlist. Development also accepts the loopback hostnames on port 5173. Case routes validate the signed cookie against the server-side session, and routes for existing cases check the authenticated user's ID against the case owner. Another user’s case returns 403. Missing cases, cases without an owner, and mismatched nested resources return 404. Logout revokes the session and clears the cookie.
 
 ```mermaid
 flowchart LR
     B["Browser"] -->|"Same-origin API"| H["Helmet"]
-    H --> A["OTP routes and IP rate limit"]
-    A --> C["SQLite OTP challenges<br/>Keyed SHA-256, five minutes, three attempts"]
-    A --> D["Development console or configured HTTPS delivery webhook"]
-    A -->|"Successful verification"| S["SQLite session and signed JWT"]
+    H --> A["Account routes and IP rate limit"]
+    A --> C["SQLite users<br/>Salted scrypt password hashes"]
+    A -->|"Successful registration or sign-in"| S["SQLite session and signed JWT"]
     S -->|"HttpOnly, SameSite=Lax in development, Strict and Secure in production"| B
     H --> R["Case routes"]
     R --> V["Verify JWT and look up live session"]
@@ -167,9 +166,9 @@ flowchart LR
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/health` | Check API and database availability. |
-| `POST /api/auth/request-otp` | Request a one-time code for an email address. |
-| `POST /api/auth/verify-otp` | Verify the challenge and set the session cookie. |
-| `GET /api/auth/session` | Read the current signed-in session. |
+| `POST /api/auth/register` | Create an account and set the session cookie. |
+| `POST /api/auth/login` | Verify email and password and set the session cookie. |
+| `GET /api/auth/me` | Read the current signed-in session. |
 | `POST /api/auth/logout` | Revoke the session and clear the cookie. |
 | `POST /api/auth/demo` | Create an isolated development-only judge session. |
 | `POST /api/cases/load-sample` | Seed or load the offline demo, with objections, extracts, and Replay flags. |

@@ -35,24 +35,20 @@ it("defaults to production authentication and emits Secure cookies with the demo
   const config = {
     APP_ORIGIN: "https://justice.example.test",
     JWT_SECRET: "test-signing-secret-longer-than-thirty-two-characters",
-    OTP_DELIVERY_URL: "https://delivery.example.test/otp",
   };
   expect(() => readAuthConfig({}, [])).toThrow();
   expect(() => readAuthConfig({ ...config, APP_ORIGIN: "http://justice.example.test" }, [])).toThrow();
-  expect(() => readAuthConfig({ ...config, OTP_DELIVERY_URL: undefined }, [])).toThrow();
   expect(readAuthConfig({}, ["--development"]).development).toBe(true);
   const auth = readAuthConfig(config, []);
-  expect(auth).toMatchObject({ development: false, webhook: config.OTP_DELIVERY_URL });
-  let code: string | undefined;
-  const app = createApp(db, join(root, "uploads"), {
-    ...auth, deliverCode(_email, delivered) { code = delivered; },
-  });
+  const app = createApp(db, join(root, "uploads"), auth);
   const api = request.agent(app).set("Origin", auth.origin);
   await api.post("/api/auth/demo").send({}).expect(404);
-  await api.post("/api/auth/request-otp").set("Content-Type", "application/json").send("{")
+  await api.post("/api/auth/register").set("Content-Type", "application/json").send("{")
     .expect(400, { error: "Invalid request." });
-  const challenge = await api.post("/api/auth/request-otp").send({ email: "owner@example.test" }).expect(202);
-  await api.post("/api/auth/verify-otp").send({ challengeId: challenge.body.challengeId, code })
+  const credentials = { email: "owner@example.test", password: "test-password" };
+  await api.post("/api/auth/register").send(credentials)
+    .expect("Set-Cookie", /HttpOnly; Secure; SameSite=Strict/).expect(201);
+  await api.post("/api/auth/login").send(credentials)
     .expect("Set-Cookie", /HttpOnly; Secure; SameSite=Strict/).expect(200);
 });
 
@@ -60,12 +56,12 @@ it("accepts CLIENT_ORIGIN and rejects untrusted credentialed preflights", async 
   const auth = readAuthConfig({
     NODE_ENV: "development", CLIENT_ORIGIN: "http://localhost:4200", APP_ORIGIN: "http://localhost:4300",
   }, []);
-  const app = createApp(db, join(root, "uploads"), { ...auth, deliverCode() {} });
-  const endpoint = "/api/auth/request-otp";
-  await request(app).post(endpoint).set("Origin", "http://localhost:4200").send({ email: "owner@example.test" })
+  const app = createApp(db, join(root, "uploads"), auth);
+  const endpoint = "/api/auth/register";
+  await request(app).post(endpoint).set("Origin", "http://localhost:4200").send({ email: "owner@example.test", password: "test-password" })
     .expect("Access-Control-Allow-Origin", "http://localhost:4200")
     .expect("Access-Control-Allow-Credentials", "true")
-    .expect(202);
+    .expect(201);
   await request(app).options(endpoint).set("Origin", "http://localhost:4300")
     .set("Access-Control-Request-Method", "POST").expect(403)
     .expect((response) => {
@@ -85,7 +81,7 @@ it("rejects out-of-case files and links while allowing a private regular PDF", a
   writeFileSync(good, "%PDF-private");
 
   const app = createApp(db, uploads, {
-    development: true, origin: "http://localhost:5173", secret: "test-secret", deliverCode() {},
+    development: true, origin: "http://localhost:5173", secret: "test-secret",
   });
   const api = request.agent(app).set("Origin", "http://localhost:5173");
   const session = await api.post("/api/auth/demo").send({}).expect(200);

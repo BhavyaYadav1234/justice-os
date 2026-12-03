@@ -17,18 +17,15 @@ let uploads: string;
 let db: Database.Database;
 let app: ReturnType<typeof createApp>;
 const origin = "http://localhost:5173";
-const deliveredCodes = new Map<string, string>();
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "justice-os-workflow-"));
   uploads = join(root, "uploads");
   db = new Database(join(root, "test.sqlite"));
-  deliveredCodes.clear();
   app = createApp(db, uploads, {
     development: true,
     origin,
     secret: "local-integration-tests-only-signing-secret",
-    deliverCode(email, code) { deliveredCodes.set(email, code); },
   });
 });
 
@@ -39,17 +36,18 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-async function otpLogin(email: string) {
+async function registerAndLogin(email: string) {
   const agent = request.agent(app).set("Origin", origin);
-  const issued = await agent.post("/api/auth/request-otp").send({ email }).expect(202);
-  expect(issued.body).toEqual({ challengeId: expect.any(String) });
-  const code = deliveredCodes.get(email);
-  expect(code).toMatch(/^\d{6}$/);
-  const login = await agent.post("/api/auth/verify-otp").send({ challengeId: issued.body.challengeId, code })
-    .expect(200);
+  const password = "test-password";
+  const registration = await agent.post("/api/auth/register").send({ email, password }).expect(201);
+  expect(registration.headers["set-cookie"]).toEqual([expect.stringMatching(/HttpOnly; SameSite=Lax/)]);
+  await agent.post("/api/auth/logout").send({}).expect(204);
+  await agent.post("/api/auth/login").send({ email, password: "wrong-password" }).expect(401);
+  const login = await agent.post("/api/auth/login").send({ email, password }).expect(200);
   expect(login.headers["set-cookie"]).toEqual([expect.stringMatching(/HttpOnly; SameSite=Lax/)]);
+  expect(login.body.user).toEqual(registration.body.user);
   expect(login.body.user).toMatchObject({ id: expect.any(String), email });
-  await agent.get("/api/auth/session").expect(200, { user: login.body.user, development: true });
+  await agent.get("/api/auth/me").expect(200, { user: login.body.user, development: true });
   return { agent, userId: login.body.user.id as string };
 }
 
@@ -82,8 +80,8 @@ function linkedCounts(caseId: string) {
 
 it("signs in, creates a PDF case, computes readiness from API data, replays three rounds, and deletes both cases", async () => {
   await request(app).post("/api/cases/load-sample").expect("X-Content-Type-Options", "nosniff").expect(401);
-  const { agent, userId } = await otpLogin("owner@example.test");
-  const { agent: other } = await otpLogin("other@example.test");
+  const { agent, userId } = await registerAndLogin("owner@example.test");
+  const { agent: other } = await registerAndLogin("other@example.test");
   const pdf = noticePdf();
   const { body: created } = await upload(agent, pdf).expect(201);
   expect(caseReply.safeParse(created).success).toBe(true);
@@ -108,13 +106,12 @@ it("signs in, creates a PDF case, computes readiness from API data, replays thre
 
   const uploadedPath = `/api/cases/${created.id}`;
   const { body: otherDemo } = await other.post("/api/cases/load-sample").expect(200);
-  const foreignDocument = await other.get(created.documents[0].pdfUrl).expect(404);
-  const mismatchedDocument = await other.get(`/api/cases/${otherDemo.id}/documents/${created.documents[0].id}`)
+  await other.get(created.documents[0].pdfUrl).expect(403);
+  await other.get(`/api/cases/${otherDemo.id}/documents/${created.documents[0].id}`)
     .expect(404);
-  expect(foreignDocument.text).toBe(mismatchedDocument.text);
-  await other.get(`${uploadedPath}/audit-log`).expect(404);
+  await other.get(`${uploadedPath}/audit-log`).expect(403);
   await other.delete(uploadedPath).set("Origin", "http://localhost:5174").expect(403);
-  await other.delete(uploadedPath).expect(404);
+  await other.delete(uploadedPath).expect(403);
   const original = await agent.get(created.documents[0].pdfUrl).expect("Content-Type", /application\/pdf/).expect(200);
   expect(original.body).toEqual(pdf);
   const { body: audit } = await agent.get(`${uploadedPath}/audit-log`).expect(200);
@@ -168,7 +165,7 @@ it.each([
   ["unreadable PDF", Buffer.from("%PDF-1.7\n"), 400, /Could not read/],
   ["oversized PDF", Buffer.concat([Buffer.from("%PDF-"), Buffer.alloc(10 * 1024 * 1024 - 4)]), 413, /10 MB/],
 ])("rejects a %s without saving records or files", async (_label, pdf, status, message) => {
-  const { agent } = await otpLogin("uploads@example.test");
+  const { agent } = await registerAndLogin("uploads@example.test");
   const { body } = await upload(agent, pdf).expect(status);
   expect(body.error).toMatch(message);
   expect(db.prepare("SELECT COUNT(*) FROM cases").pluck().get()).toBe(0);
@@ -179,7 +176,7 @@ it.each([
 it("restores the uploaded PDF and all case records if SQLite aborts the DELETE", async () => {
   // Suppress Express's stack logging for the deliberate failure response.
   app.set("env", "test");
-  const { agent } = await otpLogin("rollback@example.test");
+  const { agent } = await registerAndLogin("rollback@example.test");
   const pdf = noticePdf();
   const { body: created } = await upload(agent, pdf).expect(201);
   const path = `/api/cases/${created.id}`;
@@ -203,7 +200,7 @@ it("restores the uploaded PDF and all case records if SQLite aborts the DELETE",
 });
 
 it("uploads with opt-in, grounds masked AI findings, creates a local draft, and audits the result", async () => {
-  const { agent, userId } = await otpLogin("analysis@example.test");
+  const { agent, userId } = await registerAndLogin("analysis@example.test");
   const rawIdentifier = "ABCDE1234F";
   const noticeText = `PAN ${rawIdentifier}: Original invoice missing.`;
   let expectedNoticeId: string;

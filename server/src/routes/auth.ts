@@ -1,22 +1,38 @@
 import type Database from "better-sqlite3";
-import { createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { json, Router, type CookieOptions, type Request, type RequestHandler, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import { rateLimitStore } from "../db/rateLimitStore.js";
 import { z } from "zod";
 import { HttpError } from "../security/httpError.js";
 
-const otpLifetime = 5 * 60 * 1000;
 const sessionLifetime = 8 * 60 * 60 * 1000;
 const cookieName = "justiceos_session";
 const jwtHeader = Buffer.from('{"alg":"HS256","typ":"JWT"}').toString("base64url");
 const demoDomain = "@judge.invalid";
 const emptyBody = z.strictObject({});
-const emailInput = z.strictObject({ email: z.string().trim().max(254).email().toLowerCase() });
-const verificationInput = z.strictObject({
-  challengeId: z.uuid(),
-  code: z.string().regex(/^\d{6}$/),
+const credentialsInput = z.strictObject({
+  email: z.string().trim().max(254).email().toLowerCase(),
+  password: z.string().min(8).max(128),
 });
+const passwordHashPattern = /^scrypt:([a-f0-9]{32}):([a-f0-9]{64})$/;
+const dummySalt = randomBytes(16);
+const dummyHash = Buffer.alloc(32);
+
+function hashPassword(password: string) {
+  const salt = randomBytes(16);
+  const hash = scryptSync(password, salt, 32);
+  return `scrypt:${salt.toString("hex")}:${hash.toString("hex")}`;
+}
+
+function verifyPassword(password: string, passwordHash: string | null | undefined) {
+  const parts = passwordHash?.match(passwordHashPattern);
+  const salt = parts ? Buffer.from(parts[1], "hex") : dummySalt;
+  const expected = parts ? Buffer.from(parts[2], "hex") : dummyHash;
+  const matches = timingSafeEqual(scryptSync(password, salt, expected.length), expected);
+  return Boolean(parts) && matches;
+}
+
 const jwtClaims = z.object({ sub: z.uuid(), jti: z.uuid(), exp: z.number().int() });
 
 interface User {
@@ -38,16 +54,7 @@ export function authenticatedUser(request: Request): User {
 interface AuthOptions {
   secret: string | Buffer;
   development: boolean;
-  deliverCode: (email: string, code: string) => void | Promise<void>;
   now?: () => number;
-}
-
-interface Challenge {
-  email: string;
-  code_hash: Buffer;
-  expires_at: number;
-  attempts: number;
-  used: number;
 }
 
 export function createAuth(db: Database.Database, options: AuthOptions) {
@@ -56,12 +63,13 @@ export function createAuth(db: Database.Database, options: AuthOptions) {
     httpOnly: true, sameSite: options.development ? "lax" : "strict", secure: !options.development, path: "/api",
   };
   const sign = (value: string) => createHmac("sha256", options.secret).update(value).digest();
-  const hashCode = (id: string, code: string) => sign(`otp:${id}:${code}`);
-
-  const findOrCreateUser = (email: string): User => db.prepare<[string, string], User>(`
-    INSERT INTO users (id, email) VALUES (?, ?)
-    ON CONFLICT (email) DO UPDATE SET email = excluded.email RETURNING id, email
-  `).get(randomUUID(), email)!;
+  const insertUser = db.prepare<[string, string, string | null], User>(`
+    INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)
+    ON CONFLICT (email) DO NOTHING RETURNING id, email
+  `);
+  const findCredentials = db.prepare<[string], User & { password_hash: string | null }>(`
+    SELECT id, email, password_hash FROM users WHERE email = ?
+  `);
 
   function createSession(user: User) {
     const jti = randomUUID();
@@ -119,32 +127,6 @@ export function createAuth(db: Database.Database, options: AuthOptions) {
     next();
   };
 
-  const reserveChallenge = db.transaction((email: string, id: string, code: string) => {
-    const time = now();
-    db.prepare("DELETE FROM otp_challenges WHERE expires_at <= ?").run(time);
-    return db.prepare(`
-      INSERT INTO otp_challenges (email, id, code_hash, expires_at) VALUES (?, ?, ?, ?)
-      ON CONFLICT (email) DO NOTHING
-    `).run(email, id, hashCode(id, code), time + otpLifetime).changes === 1;
-  });
-
-  const verifyChallenge = db.transaction((id: string, code: string) => {
-    const challenge = db.prepare<[string], Challenge>(`
-      SELECT email, code_hash, expires_at, attempts, used FROM otp_challenges WHERE id = ?
-    `).get(id);
-    if (!challenge || challenge.used || challenge.expires_at <= now()) return { status: 401 } as const;
-    if (challenge.attempts >= 3) return { status: 429 } as const;
-
-    if (!timingSafeEqual(hashCode(id, code), challenge.code_hash)) {
-      db.prepare("UPDATE otp_challenges SET attempts = attempts + 1 WHERE id = ?").run(id);
-      return { status: challenge.attempts === 2 ? 429 : 401 } as const;
-    }
-
-    db.prepare("UPDATE otp_challenges SET used = 1 WHERE id = ?").run(id);
-    const user = findOrCreateUser(challenge.email);
-    return { status: 200, user, token: createSession(user) } as const;
-  });
-
   const router = Router();
   const limitAuth = rateLimit({
     store: rateLimitStore(db, "auth"),
@@ -162,50 +144,40 @@ export function createAuth(db: Database.Database, options: AuthOptions) {
     next();
   }, json({ limit: "4kb" }));
 
-  router.get("/session", (request, response) => {
+  router.get("/me", (request, response) => {
     response.json({ user: sessionUser(request) ?? null, development: options.development });
   });
 
-  router.post("/request-otp", limitAuth, async (request, response) => {
-    const input = emailInput.safeParse(request.body);
-    if (!input.success || input.data.email.endsWith(demoDomain)) {
-      response.status(400).json({ error: "Enter a valid email address." });
-      return;
-    }
-
-    const { email } = input.data;
-    const id = randomUUID();
-    const code = String(randomInt(1_000_000)).padStart(6, "0");
-    if (!reserveChallenge.immediate(email, id, code)) {
-      response.status(429).json({ error: "A code was recently issued. Wait five minutes before requesting another." });
-      return;
-    }
-
-    try {
-      await options.deliverCode(email, code);
-    } catch {
-      db.prepare("DELETE FROM otp_challenges WHERE id = ?").run(id);
-      response.status(503).json({ error: "Could not send a code. Try again." });
-      return;
-    }
-    response.status(202).json({ challengeId: id });
+  const register = db.transaction((email: string, passwordHash: string) => {
+    const user = insertUser.get(randomUUID(), email, passwordHash);
+    if (user) return { user, token: createSession(user) };
   });
 
-  router.post("/verify-otp", limitAuth, (request, response) => {
-    const input = verificationInput.safeParse(request.body);
-    if (!input.success) {
-      response.status(400).json({ error: "Enter the six-digit code." });
+  router.post("/register", limitAuth, (request, response) => {
+    const input = credentialsInput.safeParse(request.body);
+    if (!input.success || input.data.email.endsWith(demoDomain)) {
+      response.status(400).json({ error: "Enter a valid email and a password with 8 to 128 characters." });
       return;
     }
 
-    const result = verifyChallenge.immediate(input.data.challengeId, input.data.code);
-    if (result.status !== 200) {
-      response.status(result.status).json({ error: result.status === 429
-        ? "Too many attempts. Wait until the code expires before requesting another."
-        : "The code is incorrect, expired, or already used." });
+    const session = register.immediate(input.data.email, hashPassword(input.data.password));
+    if (!session) {
+      response.status(409).json({ error: "An account already exists for that email." });
       return;
     }
-    sendSession(response, result.user, result.token);
+    sendSession(response.status(201), session.user, session.token);
+  });
+
+  router.post("/login", limitAuth, (request, response) => {
+    const input = credentialsInput.safeParse(request.body);
+    const user = input.success ? findCredentials.get(input.data.email) : undefined;
+    if (!input.success || !verifyPassword(input.data.password, user?.password_hash) || !user) {
+      response.status(401).json({ error: "Incorrect email or password." });
+      return;
+    }
+
+    const identity = { id: user.id, email: user.email };
+    sendSession(response, identity, createSession(identity));
   });
 
   const requireEmptyBody: RequestHandler = (request, response, next) => {
@@ -224,7 +196,7 @@ export function createAuth(db: Database.Database, options: AuthOptions) {
 
   if (options.development) {
     router.post("/demo", limitAuth, requireEmptyBody, (_request, response) => {
-      const user = findOrCreateUser(`judge-${randomUUID()}${demoDomain}`);
+      const user = insertUser.get(randomUUID(), `judge-${randomUUID()}${demoDomain}`, null)!;
       sendSession(response, user, createSession(user));
     });
   }
