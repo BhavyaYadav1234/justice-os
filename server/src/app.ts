@@ -19,7 +19,11 @@ export function createApp(
   const app = express();
   app.set("env", auth.development ? "development" : "production");
   if (trustedProxyHops !== undefined) app.set("trust proxy", trustedProxyHops);
-  app.use(helmet({ strictTransportSecurity: auth.development ? false : undefined }));
+  const localHttp = !auth.development && /^http:\/\/localhost(?::\d+)?$/.test(auth.origin);
+  app.use(helmet({
+    strictTransportSecurity: auth.development || localHttp ? false : undefined,
+    contentSecurityPolicy: localHttp ? { directives: { upgradeInsecureRequests: null } } : undefined,
+  }));
   const allowedOrigins = new Set([auth.origin]);
   if (auth.development) {
     for (const host of ["localhost", "127.0.0.1", "[::1]"]) {

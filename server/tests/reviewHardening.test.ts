@@ -52,6 +52,21 @@ it("defaults to production authentication and emits Secure cookies with the demo
     .expect("Set-Cookie", /HttpOnly; Secure; SameSite=Strict/).expect(200);
 });
 
+it("supports local Compose HTTP while retaining production cookie protections", async () => {
+  const env = { ALLOW_LOCAL_HTTP: "true", JWT_SECRET: "test-signing-secret-longer-than-thirty-two-characters" };
+  const auth = readAuthConfig(env, []);
+  expect(auth).toMatchObject({ origin: "http://localhost:5000", development: false });
+  expect(() => readAuthConfig({ ...env, CLIENT_ORIGIN: "http://localhost.example.test:5000" }, []))
+    .toThrow("CLIENT_ORIGIN must use HTTPS in production.");
+  const app = createApp(db, join(root, "uploads"), auth);
+  const api = request(app);
+  await api.post("/api/auth/register").set("Origin", auth.origin)
+    .send({ email: "local@example.test", password: "test-password" })
+    .expect("Set-Cookie", /HttpOnly; Secure; SameSite=Strict/).expect(201);
+  const health = await api.get("/api/health").expect(200);
+  expect(health.headers["content-security-policy"]).not.toContain("upgrade-insecure-requests");
+});
+
 it("accepts CLIENT_ORIGIN and rejects untrusted credentialed preflights", async () => {
   const auth = readAuthConfig({
     NODE_ENV: "development", CLIENT_ORIGIN: "http://localhost:4200", APP_ORIGIN: "http://localhost:4300",

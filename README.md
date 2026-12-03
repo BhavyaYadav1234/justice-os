@@ -19,14 +19,14 @@ Choose **Demo Judge Quick-Login** to sign in to a fresh development-only account
 
 ### Run with Docker Compose
 
-Create a root `.env` with `CLIENT_ORIGIN` set to the public HTTPS origin and `JWT_SECRET` set to a high-entropy secret of at least 32 characters. `OPENAI_API_KEY` is optional. Create the bind mount directory before starting Compose so the container can write to it.
+Create a root `.env` with `JWT_SECRET` set to a high-entropy secret of at least 32 characters. `OPENAI_API_KEY` is optional. Create the bind mount directory before starting Compose so the container can write to it.
 
 ```sh
 mkdir -p data
 JUSTICE_UID="$(id -u)" JUSTICE_GID="$(id -g)" docker compose up --build
 ```
 
-Express serves the built client and API on port 5000. Point your HTTPS reverse proxy at that port so the browser can use the production session cookie. The SQLite database and uploaded PDFs live in `./data` on the host. Use `docker compose down` to stop the service.
+Open **http://localhost:5000** for local use. For a public deployment, set `CLIENT_ORIGIN` to your public HTTPS origin and point a host-side HTTPS reverse proxy at port 5000. The SQLite database and uploaded PDFs live in `./data` on the host. Use `docker compose down` to stop the service.
 
 ### Analyze your own PDFs
 
@@ -41,7 +41,7 @@ Express serves the built client and API on port 5000. Point your HTTPS reverse p
 | `DATABASE_PATH` | `server/data/justice-os.sqlite` | SQLite file. Uploaded originals live in the adjacent `justice-os-uploads/` directory. Use `:memory:` for a temporary database when testing. |
 | `OPENAI_API_KEY` | Unset | Optional server-side key for opted-in analysis. Supply it in the process environment and keep it out of client code and Git. |
 | `NODE_ENV` | Production behavior for direct startup | `npm run dev` explicitly opts into development when unset. Deployments require HTTPS authentication cookies. |
-| `CLIENT_ORIGIN` | `http://localhost:5173` in development | Trusted frontend origin for credentialed API requests. Required in production as an HTTPS origin. `APP_ORIGIN` remains a fallback. Set this for a custom dev port or hostname. |
+| `CLIENT_ORIGIN` | `http://localhost:5173` in development | Trusted frontend origin for credentialed API requests. Required as an HTTPS origin for public deployments. Docker Compose defaults to `http://localhost:5000` for local use. `APP_ORIGIN` remains a fallback. Set this for a custom dev port or hostname. |
 | `JWT_SECRET` | Random per process in development | Required in production. Use a high-entropy secret of at least 32 characters. |
 | `TRUSTED_PROXY_HOPS` | Unset | Set this only when the API is reachable through a known proxy chain of fixed length. The auth limiter otherwise uses the direct connection's IP. |
 
