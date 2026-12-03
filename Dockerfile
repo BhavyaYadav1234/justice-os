@@ -22,12 +22,12 @@ WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=5000 \
-    DATABASE_PATH=/app/data/justice-os.sqlite
+    DATA_DIR=/app/data
 COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY --from=production-dependencies /app/server ./server
 COPY --from=build /app/server/dist ./server/dist
 COPY --from=build /app/client/dist ./client/dist
-RUN mkdir -p /app/data && chown node:node /app/data
+RUN mkdir -p /app/data && chown node:node /app/data && chmod 0770 /app/data
 USER node
 EXPOSE 5000
 VOLUME ["/app/data"]

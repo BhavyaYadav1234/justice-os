@@ -97,7 +97,7 @@ start_server() {
   origin="http://localhost:$port"
   url="http://127.0.0.1:$port"
   server_log="$work_dir/$mode.log"
-  NODE_ENV="$mode" HOST=127.0.0.1 PORT="$port" DATABASE_PATH="$work_dir/justice-os.sqlite" \
+  NODE_ENV="$mode" HOST=127.0.0.1 PORT="$port" DATA_DIR="$work_dir" \
     JWT_SECRET="$secret" CLIENT_ORIGIN="$origin" ALLOW_LOCAL_HTTP=true TRUSTED_PROXY_HOPS=0 OPENAI_API_KEY= \
     node server/dist/index.js >"$server_log" 2>&1 &
   server_pid=$!

@@ -54,7 +54,7 @@ Open **http://localhost:5000** for local use. For a public deployment, set `CLIE
 | Environment variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `3001` | Express port. Set it at the root when starting both workspaces so the dev proxy uses the same port. |
-| `DATABASE_PATH` | `server/data/justice-os.sqlite` | SQLite file. Uploaded originals live in the adjacent `justice-os-uploads/` directory. Use `:memory:` for a temporary database when testing. |
+| `DATA_DIR` | `./data` locally; `/app/data` in production | Directory for the SQLite database (`justice-os.sqlite`) and uploaded PDFs (`justice-os-uploads/`). |
 | `OPENAI_API_KEY` | Unset | Optional server-side key for opted-in analysis. Supply it in the process environment and keep it out of client code and Git. |
 | `NODE_ENV` | Production behavior for direct startup | `npm run dev` explicitly opts into development when unset. Deployments require HTTPS authentication cookies. |
 | `CLIENT_ORIGIN` | `http://localhost:5173` in development | Trusted frontend origin for credentialed API requests. Required as an HTTPS origin for public deployments. Docker Compose defaults to `http://localhost:5000` for local use. `APP_ORIGIN` remains a fallback. Set this for a custom dev port or hostname. |
