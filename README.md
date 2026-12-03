@@ -1,6 +1,6 @@
 # JusticeOS
 
-[Watch the 3-minute Demo Walkthrough (video link pending)](#demo-walkthrough-video)
+[Watch the 3-minute Demo Walkthrough ](https://youtu.be/va_67KubHIk)
 
 Medical reimbursement claims can be rejected round after round, even after a claimant supplies the requested evidence. Reconstructing which objection appeared, what the claimant sent, and which rule the office cited takes time and can leave gaps in an appeal.
 
@@ -93,8 +93,6 @@ Vitest covers the SQLite schema, deterministic engines, and the analysis pipelin
 Builds go to `client/dist/` and `server/dist/`. The dev proxy is the default local way to run the full app. In production, Express serves the built client and the same-origin `/api` routes.
 
 ## Demo Walkthrough video
-
-The 3-minute video link is pending.
 
 ## Walkthrough · JOS-2026-001
 
