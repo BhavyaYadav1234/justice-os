@@ -67,7 +67,7 @@ Existing OTP account IDs, live sessions, and case ownership are preserved. Legac
 
 Sign-in requests share a limit of 30 per IP every 15 minutes. Case uploads are limited to 10 requests per signed-in user every 15 minutes, before multipart processing. OpenAI analysis requests have a separate limit of five per signed-in user every 15 minutes. Requests above either limit return HTTP 429.
 
-The SQLite migration preserves existing cases and documents. Cases created before sign-in was added have no owner and remain inaccessible through the API until an administrator verifies ownership and assigns the appropriate user ID. Each account can load its own copy of the synthetic case.
+The SQLite migration preserves existing cases and documents. The migration quarantines legacy cases without a known owner. They remain inaccessible through the API until an administrator verifies ownership and assigns the appropriate user ID. Each account can load its own copy of the synthetic case.
 
 In the workspace, **Case Audit Trail** shows timestamped case creation, demo loads, uploads, downloads, and automated analysis outcomes. Use **Load older actions** for longer histories. New events record the signed-in actor ID. **Delete case** removes the case, related records, audit trail, and uploaded originals after confirmation. If the filesystem purge is interrupted, the server retries it and checks for staged files at startup.
 
@@ -175,7 +175,7 @@ flowchart TD
 
 The readiness score assigns 30 points to required documents, 25 to grounds addressed, 20 to evidence mapped, 15 to verified rules, and 10 to verified procedure and deadline. An exact citation establishes where a quote appears. Authority and applicability still require human review. Unverified requirements display **Verification required**.
 
-The API checks the signed session cookie against a live SQLite row on protected requests. Production cookies use `Secure` and `SameSite=Strict`. Development uses `SameSite=Lax`. Logout revokes the session. Another user’s case returns `403`. Missing, ownerless, or mismatched nested records return `404`. Deletion stages originals and cascades the database records. On rollback the originals are restored, and after commit the staged originals are purged.
+The API checks the signed session cookie against a live SQLite row on protected requests. Production cookies use `Secure` and `SameSite=Strict`. Development uses `SameSite=Lax`. Logout revokes the session. Another user’s case returns `403`. Missing, quarantined, or mismatched nested records return `404`. Deletion stages originals and cascades the database records. On rollback the originals are restored, and after commit the staged originals are purged.
 
 React, Vite, Tailwind CSS, and jsPDF power the [client](client/src/). Express, Multer, pdf-parse, SQLite, Zod, and the OpenAI SDK power the [server](server/src/). The [engineering evidence](CODEX_EVIDENCE.md) links the controls to source code and tests.
 
@@ -195,8 +195,9 @@ React, Vite, Tailwind CSS, and jsPDF power the [client](client/src/). Express, M
 | `GET /api/cases/:caseId` | Read saved case details, rounds, and analysis. |
 | `POST /api/cases/:caseId/rounds` | Upload the next rejection notice and optional evidence and policy PDFs. Accepts an optional updated approved amount, a retry-safe `requestId`, and the `expectedRound` for stale-request detection. |
 | `POST /api/cases/:caseId/analysis-preview` | Prepare owner-only redacted excerpts and a short-lived approval bound to the case revision. |
-| `POST /api/cases/:caseId/analysis` | Validate the owner's approval, run bounded model analysis, and return grounded findings for review. |
-| `GET /api/cases/:caseId/documents/:documentId` | Download an original uploaded PDF associated with the case. |
+| `POST /api/cases/:caseId/analyze` | Validate the owner's approval, run bounded model analysis, and return grounded findings for review. |
+| `GET /api/cases/:caseId/export` | Authorize and download a saved case snapshot as JSON. The workspace uses this snapshot for its PDF export. |
+| `GET /api/cases/:caseId/documents/:documentId/file` | Download an original uploaded PDF associated with the case. |
 | `GET /api/cases/:caseId/audit-log` | Read the owned case’s timestamped actions, newest first. Optional `before` and `limit` query parameters page through older events. |
 | `DELETE /api/cases/:caseId` | Delete the owned case and linked records. Returns `204` after file cleanup or `202` if cleanup is pending. |
 

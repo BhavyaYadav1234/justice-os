@@ -20,7 +20,7 @@ button:disabled { cursor: wait; opacity: .7; }
 :focus-visible { outline: 3px solid #60a5fa; outline-offset: 4px; }
 .content { width: min(1160px, calc(100% - 64px)); margin-inline: auto; }
 .site-header { background: white; border-bottom: 1px solid var(--border); }
-.topbar { height: 72px; display: flex; align-items: center; justify-content: space-between; }
+.topbar { min-height: 72px; padding-block: 8px; gap: 12px; display: flex; align-items: center; justify-content: space-between; }
 .brand { display: inline-flex; align-items: center; font-size: 1.35rem; font-weight: 750; letter-spacing: -.045em; }
 .brand > span { display: grid; place-items: center; margin-right: 10px; background: #0f172a; color: white; width: 38px; height: 38px; border-radius: 10px; }
 .brand strong { color: var(--blue); font-weight: inherit; }
@@ -205,7 +205,8 @@ dialog::backdrop { background: #0f172a7d; }
 .auth-back { margin-top: 18px; text-align: left; font-size: .875rem; }
 .auth-demo { border-top: 1px solid var(--border); margin-top: 22px; padding-top: 18px; }
 .auth-demo .button { width: 100%; }
-.top-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px 20px; }
+.top-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 8px 20px; min-width: 0; }
+.account-email { color: var(--muted); font-size: .85rem; max-width: 100%; overflow-wrap: anywhere; }
 .session-error { padding-top: 12px; }
 
 .workspace-actions { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }

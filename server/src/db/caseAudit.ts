@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 
-type CaseAction = "case_created" | "round_added" | "demo_loaded" | "document_uploaded" | "document_downloaded" |
+type CaseAction = "case_created" | "case_exported" | "round_added" | "demo_loaded" | "document_uploaded" | "document_downloaded" |
   "analysis_completed" | "analysis_failed" | "analysis_unavailable";
 
 interface CaseAuditEntry {
@@ -17,12 +17,13 @@ export function recordCaseAction(db: Database.Database, caseId: string, actorUse
   `).run({ caseId, actorUserId, action });
 }
 
-export function readCaseAuditPage(db: Database.Database, caseId: string, limit: number, before?: number) {
-  const entries = db.prepare<{ caseId: string; before?: number; pageSize: number }, CaseAuditEntry>(`
-    SELECT id, action, actor_user_id AS actorUserId, created_at AS timestamp
-    FROM audit_logs WHERE case_id = @caseId ${before === undefined ? "" : "AND id < @before"}
-    ORDER BY id DESC LIMIT @pageSize
-  `).all({ caseId, before, pageSize: limit + 1 });
+export function readCaseAuditPage(db: Database.Database, caseId: string, actor: string, limit: number, before?: number) {
+  const entries = db.prepare<{ caseId: string; actor: string; before?: number; pageSize: number }, CaseAuditEntry>(`
+    SELECT a.id, a.action, a.actor_user_id AS actorUserId, a.created_at AS timestamp
+    FROM audit_logs a JOIN cases c ON c.id = a.case_id
+    WHERE c.id = @caseId AND c.user_id = @actor ${before === undefined ? "" : "AND a.id < @before"}
+    ORDER BY a.id DESC LIMIT @pageSize
+  `).all({ caseId, actor, before, pageSize: limit + 1 });
   const hasMore = entries.length > limit;
   if (hasMore) entries.pop();
   return { entries, nextCursor: hasMore ? entries[entries.length - 1].id : null };

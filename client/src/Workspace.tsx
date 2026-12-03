@@ -132,7 +132,7 @@ export function Workspace({ data: initialData, onHome, onDeleted }: {
     setAnalysisBusy(true);
     setAnalysisError("");
     try {
-      const response = await fetchCaseAction(data.id, "/analysis", {
+      const response = await fetchCaseAction(data.id, "/analyze", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ approval: preview.approval }),
       });

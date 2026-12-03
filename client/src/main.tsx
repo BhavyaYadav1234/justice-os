@@ -1,6 +1,7 @@
 import { type CaseList } from "../../server/src/apiContracts";
 import { Activity, FileCheck2, History, LoaderCircle, LogOut, Plus, Scale } from "lucide-react";
 import { StrictMode, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { CaseCreation } from "./CaseCreation";
 import { Workspace } from "./Workspace";
@@ -13,10 +14,21 @@ interface Session {
   development: boolean;
 }
 
+const sessionChangeKey = "justiceos:session-change";
+
+function notifySessionChange() {
+  try {
+    localStorage.setItem(sessionChangeKey, crypto.randomUUID());
+  } catch {
+    // Session changes still take effect in this tab when storage is unavailable.
+  }
+}
+
 function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [sessionError, setSessionError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
+  const [signOutFailed, setSignOutFailed] = useState(false);
   const [sessionCheck, setSessionCheck] = useState(0);
 
   useEffect(() => {
@@ -30,23 +42,53 @@ function App() {
   }, [sessionCheck]);
 
   useEffect(() => {
-    const expire = () => setSession((current) => current && { ...current, user: null });
-    window.addEventListener(caseSessionExpired, expire);
-    return () => window.removeEventListener(caseSessionExpired, expire);
+    function refreshSession() {
+      setSessionError("");
+      setSession(null);
+      setSessionCheck((value) => value + 1);
+    }
+    function syncSession(event: StorageEvent) {
+      if (event.key === sessionChangeKey) refreshSession();
+    }
+    function hidePage(event: PageTransitionEvent) {
+      if (event.persisted) flushSync(() => setSession(null));
+    }
+    function restorePage(event: PageTransitionEvent) {
+      if (event.persisted) refreshSession();
+    }
+    window.addEventListener(caseSessionExpired, refreshSession);
+    window.addEventListener("storage", syncSession);
+    window.addEventListener("pagehide", hidePage);
+    window.addEventListener("pageshow", restorePage);
+    return () => {
+      window.removeEventListener(caseSessionExpired, refreshSession);
+      window.removeEventListener("storage", syncSession);
+      window.removeEventListener("pagehide", hidePage);
+      window.removeEventListener("pageshow", restorePage);
+    };
   }, []);
 
   async function signOut() {
     setSigningOut(true);
+    setSignOutFailed(false);
     setSessionError("");
     try {
       await logout();
       setSession((current) => current && { ...current, user: null });
+      notifySessionChange();
     } catch {
-      setSessionError("Could not sign out. Try again.");
+      setSignOutFailed(true);
     } finally {
       setSigningOut(false);
     }
   }
+
+  if (signingOut || signOutFailed) return <main className="content auth-layout">
+    {signingOut ? <p role="status">Signing out…</p> : <div className="panel auth-card">
+      <p className="error" role="alert">Could not sign out. Try again.</p>
+      <button className="top-action auth-back" type="button" onClick={() => void signOut()}>Retry Sign Out</button>
+    </div>}
+  </main>;
 
   if (!session) return <main className="content auth-layout">
     {sessionError ? <div className="panel auth-card">
@@ -61,14 +103,14 @@ function App() {
     onLogin={(user) => {
       setSessionError("");
       setSession({ ...session, user });
+      notifySessionChange();
     }} />;
-  return <CaseApp key={session.user.id} onLogout={signOut} signingOut={signingOut} sessionError={sessionError} />;
+  return <CaseApp key={session.user.id} email={session.user.email} onLogout={signOut} />;
 }
 
-function CaseApp({ onLogout, signingOut, sessionError }: {
+function CaseApp({ email, onLogout }: {
+  email: string;
   onLogout: () => void;
-  signingOut: boolean;
-  sessionError: string;
 }) {
   const [activeCase, setActiveCase] = useState<CaseData | null>(null);
   const [deletionStatus, setDeletionStatus] = useState("");
@@ -83,7 +125,9 @@ function CaseApp({ onLogout, signingOut, sessionError }: {
     if (activeCase) return;
     const controller = new AbortController();
     setSavedError("");
-    void listCases(null, controller.signal).then(setSaved).catch(() => {
+    void listCases(null, controller.signal).then((page) => {
+      if (!controller.signal.aborted) setSaved(page);
+    }).catch(() => {
       if (!controller.signal.aborted) setSavedError("Could not load saved cases.");
     });
     return () => controller.abort();
@@ -137,13 +181,13 @@ function CaseApp({ onLogout, signingOut, sessionError }: {
               requestAnimationFrame(() => document.getElementById("new-case")?.scrollIntoView());
             }
           }}><Plus size={18} />New case</a>
-          <button className="top-action" type="button" disabled={signingOut} onClick={onLogout}>
-            <LogOut size={17} />Sign out
+          <span className="account-email" title={email}>{email}</span>
+          <button className="top-action" type="button" onClick={onLogout}>
+            <LogOut size={17} />Sign Out
           </button>
         </div>
       </div>
     </header>
-    {sessionError && <p className="content error session-error" role="alert">{sessionError}</p>}
     {activeCase ? <Workspace key={activeCase.id} data={activeCase} onHome={() => setActiveCase(null)}
       onDeleted={(cleanupPending) => {
         setActiveCase(null);
@@ -176,17 +220,20 @@ function CaseApp({ onLogout, signingOut, sessionError }: {
             </div>
           </div>
         </section>
-        {(saved?.cases.length || savedError) ? <section className="creation panel">
+        {(saved || savedError) && <section className="creation panel">
           <div className="section-heading"><h2>Your cases</h2></div>
           {savedError && <p className="error" role="alert">{savedError}</p>}
-          <ul className="saved-cases">{saved?.cases.map((item) => <li key={item.id}>
+          {saved?.cases.length === 0 && <p>No cases yet — <a className="top-action" href="#new-case">Create your first case</a>
+            {" or "}<button className="top-action" type="button" disabled={loadingDemo} onClick={loadDemo}>
+              load sample case JOS-2026-001</button></p>}
+          {!!saved?.cases.length && <ul className="saved-cases">{saved.cases.map((item) => <li key={item.id}>
             <button type="button" className="top-action" disabled={savedBusy} onClick={() => void browseSaved(item.id)}>
               {item.institution} · {item.isSynthetic ? "Synthetic demo" : item.category}
             </button>
-          </li>)}</ul>
+          </li>)}</ul>}
           {saved?.nextCursor && <button type="button" className="button secondary" disabled={savedBusy}
             onClick={() => void browseSaved()}>Load more cases</button>}
-        </section> : null}
+        </section>}
         <CaseCreation onCreated={openCase} />
       </main>
     )}

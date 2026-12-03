@@ -51,7 +51,7 @@ export function readCase(db: Database.Database, caseId: string, actor: string) {
     WHERE d.case_id = ? ORDER BY d.id
   `).all(caseId).map(({ storagePath, ...document }) => ({
     ...document, pages: pages.all(caseId, document.id),
-    pdfUrl: storagePath ? `/api/cases/${caseId}/documents/${document.id}` : undefined,
+    pdfUrl: storagePath ? `/api/cases/${caseId}/documents/${document.id}/file` : undefined,
   }));
   const storedObjections = db.prepare<[string, number], Objection & { id: number }>(`
     SELECT id, objection_key AS objectionKey, category, description, addressed_at AS addressedAt,

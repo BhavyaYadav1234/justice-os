@@ -57,6 +57,8 @@ export function createApp(
   };
   app.use("/api/auth", requireSameOrigin, authRoutes);
   app.use("/api/cases", requireAuth, requireSameOrigin, caseRoutes(db, uploadsDirectory, auth.secret));
+  app.use("/api/documents", requireAuth, (_request, response) => { response.sendStatus(404); });
+  app.use("/uploads", (_request, response) => { response.sendStatus(404); });
   if (!auth.development && clientDirectory) {
     app.use("/api", (_request, response) => { response.sendStatus(404); });
     app.use(express.static(clientDirectory));

@@ -119,9 +119,10 @@ it("cleans up failed uploads, preserves committed files on response failure, and
   expect(() => store("rolled-back", [original], () => { throw new Error("save failed"); })).toThrow("save failed");
   expect(readdirSync(uploads)).toEqual([]);
 
+  db.exec("INSERT INTO users (id, email) VALUES ('owner', 'owner@example.test')");
   const persist = () => store("committed", [original], ([path]) => {
-    db.prepare(`INSERT INTO cases (id, category, institution, claim_amount_paise, desired_outcome)
-      VALUES ('committed', 'medical', 'office', 0, 'review')`).run();
+    db.prepare(`INSERT INTO cases (id, user_id, category, institution, claim_amount_paise, desired_outcome)
+      VALUES ('committed', 'owner', 'medical', 'office', 0, 'review')`).run();
     if (!path) throw new Error("missing test upload path");
     return { path, toJSON() { throw new Error("response failed"); } };
   });

@@ -19,8 +19,10 @@ beforeEach(() => {
   db = new Database(":memory:");
   initializeSchema(db);
   db.exec(`
-    INSERT INTO cases (id, category, institution, claim_amount_paise, desired_outcome)
-    VALUES ('owned', 'Medical', 'Office', 0, 'Review'), ('other', 'Medical', 'Office', 0, 'Review');
+    INSERT INTO users (id, email) VALUES ('owner', 'owner@example.test'), ('other', 'other@example.test');
+    INSERT INTO cases (id, user_id, category, institution, claim_amount_paise, desired_outcome)
+    VALUES ('owned', 'owner', 'Medical', 'Office', 0, 'Review'),
+           ('other', 'other', 'Medical', 'Office', 0, 'Review');
     INSERT INTO documents (id, case_id, kind, filename, storage_path, page_count)
     VALUES (1, 'owned', 'policy', 'Policy.pdf', '/uploads/policy', 2),
            (2, 'other', 'policy', 'Policy.pdf', '/uploads/other', 2),

@@ -133,7 +133,7 @@ export function registerCaseAnalysis(
     response.json({ approval, documents: preview });
   }));
 
-  router.post("/:caseId/analysis", analysisLimit("analysis", 5), budget.acquire, json({ limit: "1kb" }), budget.run<{ caseId: string }>(async (request, response, signal) => {
+  router.post(["/:caseId/analyze", "/:caseId/analysis"], analysisLimit("analysis", 5), budget.acquire, json({ limit: "1kb" }), budget.run<{ caseId: string }>(async (request, response, signal) => {
     if (!request.is("application/json")) throw new HttpError(415, "Send a JSON request.");
     const { caseId } = request.params;
     if (typeof caseId !== "string") throw new HttpError(404, "Resource not found.");

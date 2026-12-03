@@ -5,7 +5,7 @@ import { initializeSchema } from "../src/db/schema.js";
 import { replayRejectionRound } from "../src/engines/rejectionReplay.js";
 
 const round = {
-  caseId: "JOS-2026-001",
+  caseId: "JOS-2026-001-owner",
   roundNumber: 3,
   rejectionDate: "2026-09-12",
   objections: [
@@ -19,7 +19,8 @@ let db: Database.Database;
 beforeEach(() => {
   db = new Database(":memory:");
   initializeSchema(db);
-  seedDemo(db);
+  db.exec("INSERT INTO users (id, email) VALUES ('owner', 'owner@example.test')");
+  seedDemo(db, "owner");
 });
 
 afterEach(() => db.close());

@@ -11,6 +11,7 @@ import { readCase, ownedCase, saveRoundResult } from "../db/caseResults.js";
 import { saveAnalysis, type StoredDocument } from "../db/analysisResults.js";
 import { analyzePdfText } from "../ai/heuristicAnalysis.js";
 import { prepareAnalysisDocuments } from "../ai/rejectionPipeline.js";
+import { quarantineUserId } from "../db/schema.js";
 import { HttpError } from "../security/httpError.js";
 import { readCaseAuditPage, recordCaseAction } from "../db/caseAudit.js";
 import { createCaseDeletion } from "../db/caseDeletion.js";
@@ -77,10 +78,10 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, secr
     message: { error: "Too many upload requests. Try again later." },
   });
   router.param("caseId", (request, response, next, caseId: string) => {
-    const row = db.prepare<[string], { user_id: string | null }>(
+    const row = db.prepare<[string], { user_id: string }>(
       "SELECT user_id FROM cases WHERE id = ?",
     ).get(caseId);
-    if (!row?.user_id) {
+    if (!row || row.user_id === quarantineUserId) {
       response.sendStatus(404);
       return;
     }
@@ -126,13 +127,24 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, secr
     response.json(result);
   });
 
+  router.get("/:caseId/export", (request, response) => {
+    const { caseId } = request.params;
+    const actor = authenticatedUser(request).id;
+    const result = db.transaction(() => {
+      const data = readCase(db, caseId, actor);
+      if (request.method === "GET") recordCaseAction(db, caseId, actor, "case_exported");
+      return data;
+    }).immediate();
+    response.attachment(`JusticeOS-${caseId}.json`).json(result);
+  });
+
   router.get("/:caseId/audit-log", (request, response) => {
     const page = auditPage.safeParse(request.query);
     if (!page.success) {
       response.status(400).json({ error: "Invalid audit trail page." });
       return;
     }
-    response.json(readCaseAuditPage(db, request.params.caseId, page.data.limit ?? 25, page.data.before));
+    response.json(readCaseAuditPage(db, request.params.caseId, authenticatedUser(request).id, page.data.limit ?? 25, page.data.before));
   });
 
   router.delete("/:caseId", (request, response) => {
@@ -142,10 +154,12 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, secr
     else response.sendStatus(204);
   });
 
-  router.get("/:caseId/documents/:documentId", (request, response, next) => {
-    const document = db.prepare<[string, string], { filename: string; storage_path: string }>(`
-      SELECT filename, storage_path FROM documents WHERE case_id = ? AND id = ? AND storage_path IS NOT NULL
-    `).get(request.params.caseId, request.params.documentId);
+  router.get<{ caseId: string; documentId: string }>(["/:caseId/documents/:documentId/file", "/:caseId/documents/:documentId"], (request, response, next) => {
+    const actorUserId = authenticatedUser(request).id;
+    const document = db.prepare<[string, string, string], { filename: string; storage_path: string }>(`
+      SELECT d.filename, d.storage_path FROM documents d JOIN cases c ON c.id = d.case_id
+      WHERE c.id = ? AND d.id = ? AND c.user_id = ? AND d.storage_path IS NOT NULL
+    `).get(request.params.caseId, request.params.documentId, actorUserId);
     const file = document && resolveCaseFile(uploadsDirectory, request.params.caseId, document.storage_path);
     if (!document || !file) {
       response.sendStatus(404);
@@ -153,7 +167,6 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, secr
     }
     response.setHeader("X-Content-Type-Options", "nosniff");
     const caseId = request.params.caseId;
-    const actorUserId = authenticatedUser(request).id;
     response.download(file, document.filename, (error) => {
       if (error) {
         next(error);

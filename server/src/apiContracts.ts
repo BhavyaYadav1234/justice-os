@@ -22,7 +22,7 @@ const round = z.object({
 });
 const caseDocument = z.object({
   id, filename: z.string(), kind: z.string(), roundNumber: rowId.nullable(),
-  pages: z.array(page), pdfUrl: z.string().regex(/^\/api\/cases\/[A-Za-z0-9-]+\/documents\/[0-9]+$/).optional(),
+  pages: z.array(page), pdfUrl: z.string().regex(/^\/api\/cases\/[A-Za-z0-9-]+\/documents\/[0-9]+(?:\/file)?$/).optional(),
 });
 const evidence = citation.extend({ documentId: z.union([id, rowId]), roundNumber: rowId, objectionKey: z.string() });
 const replay = z.array(z.object({

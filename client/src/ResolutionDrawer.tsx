@@ -1,6 +1,7 @@
 import { Download, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { dateLabel, money, type CaseData } from "./caseData";
+import { caseReply, readApiReply } from "../../server/src/apiContracts";
+import { dateLabel, fetchCaseAction, money, type CaseData } from "./caseData";
 
 export function Modal({ title, children, onClose, drawer = false, busy = false }: {
   title: string; children: ReactNode; onClose: () => void; drawer?: boolean; busy?: boolean;
@@ -51,7 +52,7 @@ export function initialLetter(data: CaseData) {
   ].join("\n\n");
 }
 
-async function downloadPackage(data: CaseData, letter: string) {
+async function downloadPackage(data: CaseData, letter: string, signal: AbortSignal) {
   const { jsPDF } = await import("jspdf");
   const pdf = new jsPDF();
   let y = 23;
@@ -88,6 +89,7 @@ async function downloadPackage(data: CaseData, letter: string) {
     pdf.setPage(page).setFontSize(9).setTextColor("#64748b");
     pdf.text(`${page} / ${pages}`, 192, 286, { align: "right" });
   }
+  signal.throwIfAborted();
   pdf.save(`JusticeOS-${data.displayId ?? data.id}-Resolution-Package.pdf`);
 }
 
@@ -97,6 +99,8 @@ export function ResolutionDrawer({ data, letter, setLetter, onClose }: {
   const [tab, setTab] = useState("Appeal letter");
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
+  const pendingExport = useRef<AbortController>();
+  useEffect(() => () => pendingExport.current?.abort(), []);
   return <Modal title="Resolution package" onClose={onClose} drawer>
     <div className="drawer-tabs" aria-label="Package sections">
       {["Appeal letter", "Evidence index", "Chronology"].map((name) =>
@@ -119,8 +123,19 @@ export function ResolutionDrawer({ data, letter, setLetter, onClose }: {
       <button type="button" className="button primary" disabled={exporting} onClick={async () => {
         setExporting(true);
         setError("");
-        try { await downloadPackage(data, letter); } catch { setError("Could not generate the PDF. Try again."); }
-        finally { setExporting(false); }
+        const controller = new AbortController();
+        pendingExport.current = controller;
+        try {
+          const response = await fetchCaseAction(data.id, "/export", { signal: controller.signal });
+          const authorized = await readApiReply(response, caseReply, "Could not export this case.");
+          await downloadPackage(authorized, letter, controller.signal);
+        } catch (cause) {
+          if (!controller.signal.aborted) {
+            setError(cause instanceof Error ? cause.message : "Could not generate the PDF. Try again.");
+          }
+        } finally {
+          if (!controller.signal.aborted) setExporting(false);
+        }
       }}><Download size={18} />{exporting ? "Generating PDF…" : "Download Resolution Package (PDF)"}</button>
     </div>
   </Modal>;

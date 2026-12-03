@@ -5,6 +5,7 @@ import { Modal } from "./ResolutionDrawer";
 
 const actionLabels: Record<string, string> = {
   round_added: "Rejection round added",
+  case_exported: "Case exported",
   case_created: "Case created",
   demo_loaded: "Synthetic case loaded",
   document_uploaded: "Document uploaded",
