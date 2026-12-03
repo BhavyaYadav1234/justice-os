@@ -2,6 +2,8 @@
 
 **GeeksforGeeks × OpenAI Build with Codex submission**
 
+**Lifecycle:** Understand → Plan → Build → Test → Review → Fix → Document → Automate
+
 The eight stages describe the engineering lifecycle. The seven stages in the [README pipeline](README.md#end-to-end-7-stage-rejection-intelligence--replay-pipeline) describe the product workflow.
 
 ## Eight-stage lifecycle traceability
@@ -10,14 +12,19 @@ The eight stages describe the engineering lifecycle. The seven stages in the [RE
 | --- | --- | --- | --- |
 | 1 · Understand | `e1b60b9` introduced [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). `853fec2` audited baseline `d44edb3` in the [repository assessment](docs/STAGE1_UNDERSTAND.md). | Trace the requirements to code and identify gaps in real-case Replay, grounding and deterministic checks. | **High** suits a cross-layer audit of code, data, and trust boundaries. |
 | 2 · Plan | `5392da8` added the [implementation blueprint](docs/STAGE2_PLAN.md). `50613fd` supplies the workspace and schema baseline. | Specify same-case foreign keys, repeatable migrations, preview approval, integer paise and normalized calendar dates. | **High** suits security and schema contracts that constrain later stages. |
-| 3 · Build | `89be707` added scoring and Replay, `20fcbb2` added analysis and the demo, and `3661ef1` built the workspace. `3f996a8` replaced OTP with scrypt. `385ed82` connected live case uploads and later rounds. | Store case history in SQLite and combine structured extraction with a local fallback. | **High** suits auth, migrations, and persisted analysis. **Medium** suits wiring the UI to established contracts. |
-| 4 · Test | `89be707` added engine tests, `d44edb3` added the [Supertest workflow](server/tests/authenticatedWorkflow.test.ts), `385ed82` tested later-round Replay, and `adfb208` added a Compose auth regression. | Use synthetic PDF buffers, separate cookie agents, isolated SQLite data, and mocked OpenAI responses. | **Medium** suits focused assertions. **High** suits deriving failure cases for consent, isolation, and rollback. |
-| 5 · Review | `e8daa3f` committed the [security review and remediation](docs/STAGE5_REVIEW.md). | Inspect ingestion budgets, same-origin access, preview binding, citation integrity, and error handling. The review records the OTP-era implementation. | **High** suits reasoning about interactions between independent controls. |
-| 6 · Fix | `0139f4b` fixed the OTP-era proxy and origin checks. `e8daa3f` hardened uploads and approvals. `adfb208` fixed local Compose startup. | Bind consent to the exact preview and require trusted origins. Keep Secure production cookie attributes in local Compose mode. | **Medium** suits the narrow proxy and startup fixes. **High** suits ingestion recovery and consent fixes. |
-| 7 · Document | `ae64f88`, `d44edb3`, and `7b5fb60` are prior documentation commits. `eb7b8be` completed Stage 7 with the [README](README.md), evidence record, license, and environment example. | Explain both startup paths and label historical evidence separately from present behavior. | **Medium** suits checking documentation claims against source and history. |
-| 8 · Automate | `d44edb3` added repeatable Supertest checks. `5edc502` added the [Docker build](Dockerfile) and [Compose startup](docker-compose.yml). `adfb208` added the startup regression. Stage 8 adds [GitHub Actions CI](.github/workflows/ci.yml) and [the evaluator script](scripts/verify-all.sh). | Check clean installs, both workspaces, Vitest, production builds, and Docker image creation in CI. Run `./scripts/verify-all.sh` for a production smoke test and a separate compiled development-mode judge walkthrough. | **Medium** suits packaging known checks. **High** would suit unattended credentialed deployment or workflow design. |
+| 3 · Build | `89be707` added scoring and Replay, `20fcbb2` added analysis and the demo, and `3661ef1` built the workspace. `3f996a8` replaced OTP with scrypt. `385ed82` connected live uploads and later rounds, `362f5fc` added PDF validation and redaction, `df8b2d7` added the deterministic engines, and `77134f7` enforced per-user case and file isolation. | Store case history in SQLite and combine structured extraction with a local fallback. | **High** suits auth, migrations, and persisted analysis. **Medium** suits wiring the UI to established contracts. |
+| 4 · Test | `89be707` added engine tests, `d44edb3` added the [Supertest workflow](server/tests/authenticatedWorkflow.test.ts), `385ed82` tested later-round Replay, and `adfb208` added a Compose auth regression. `77134f7` added tenant isolation tests and `ec6eca4` added data-path tests. | Use synthetic PDF buffers, separate cookie agents, isolated SQLite data, and mocked OpenAI responses. | **Medium** suits focused assertions. **High** suits deriving failure cases for consent, isolation, and rollback. |
+| 5 · Review | `e8daa3f` committed the [security review and remediation](docs/STAGE5_REVIEW.md). | The Codex `/review` scope covered ingestion budgets, same-origin access, preview binding, citation integrity, and error handling. The review records the OTP-era implementation. | **High** suits reasoning about interactions between independent controls. |
+| 6 · Fix | `0139f4b` fixed the OTP-era proxy and origin checks. `e8daa3f` hardened uploads and approvals. `adfb208` fixed local Compose startup. `ec6eca4` fixed bind-mount persistence for SQLite and PDF uploads and added graceful shutdown. | Bind consent to the exact preview and require trusted origins. Resolve both storage paths under `DATA_DIR` and drain requests before closing SQLite. | **Medium** suits the narrow proxy and startup fixes. **High** suits ingestion recovery, consent, and persistent state across container restarts. |
+| 7 · Document | `ae64f88`, `d44edb3`, and `7b5fb60` are prior documentation commits. `eb7b8be` established Stage 7 with the [README](README.md), evidence record, license, and environment example. `c18bf51` updated walkthrough screenshots, and `74e50f0` added the [sample PDFs](samples/). | Explain both startup paths and label historical evidence separately from present behavior. | **Medium** suits checking documentation claims against source and history. |
+| 8 · Automate | `d44edb3` added repeatable Supertest checks. `5edc502` added the [Docker build](Dockerfile) and [Compose startup](docker-compose.yml). `adfb208` added the startup regression. `1d19ebe` added [GitHub Actions CI](.github/workflows/ci.yml) and [the evaluator script](scripts/verify-all.sh). | Check clean installs, both workspaces, Vitest, production builds, and Docker image creation in CI. Run `./scripts/verify-all.sh` for a production smoke test and a separate compiled development-mode judge walkthrough. | **Medium** suits packaging known checks. **High** would suit unattended credentialed deployment or workflow design. |
 
-The effort labels are retrospective recommendations, not recorded settings. Actual Codex effort settings and model IDs are unavailable in the inspected records. The app’s separate runtime model defaults to `gpt-4o-mini`. [Pipeline configuration](server/src/ai/rejectionPipeline.ts)
+### Reasoning-effort discipline
+
+The High and Medium labels describe the project’s task-level rationale. The inspected history provides implementation evidence. Exact per-turn Codex settings and model IDs are pending a session export.
+
+- **High** for password auth and tenant isolation because the password migration, JWT and live session checks, owner-scoped queries, and filesystem access must agree across the full request lifecycle. **High** for deterministic engines because integer overflow, calendar boundaries, and exact source coordinates affect which findings can safely be persisted. **High** for Docker persistence because container UID/GID, bind mounts, and shutdown order affect whether SQLite and uploaded PDFs survive a restart. **High** for `/review` because authorization, consent, ingestion budgets, and rollback interact across layers.
+- **Medium** for UI, test generation, and documentation when API contracts and expected outcomes are defined. The UI wires existing responses to controls. Focused tests express known behavior with synthetic fixtures. Documentation checks the code, commands, and history against the walkthrough.
 
 ## Prompt record
 
@@ -29,7 +36,7 @@ The effort labels are retrospective recommendations, not recorded settings. Actu
 | Test | Verbatim requirements in those requests appear below. A separate Stage 4 prompt is unavailable. |
 | Review | Original prompt unavailable. The [review](docs/STAGE5_REVIEW.md) records the issues and verification. |
 | Fix | The Docker command and exact failing startup message are preserved below. |
-| Document | The current Stage 7 request appears verbatim below. |
+| Document | The original Stage 7 request appears verbatim below. |
 | Automate | The containerization and Stage 8 CI prompts appear verbatim below. |
 
 ### Build and test prompts
@@ -102,7 +109,7 @@ Complete Stage 8 (Automate) by creating automated CI checks and a one-command ev
 | Control | Implementation and evidence |
 | --- | --- |
 | Authentication and authorization | Node scrypt with a per-user salt and timing-safe comparison. Signed HttpOnly JWT cookies backed by live SQLite sessions, logout revocation, origin allowlisting, rate limits and owner-scoped access. [Auth routes](server/src/routes/auth.ts) · [Auth tests](server/tests/auth.test.ts) |
-| PDF ingestion | PDF magic-byte validation, file and request limits, worker page/text/time limits, and bounded concurrency. Private originals use case-scoped paths with recoverable storage operations. [Upload checks](server/src/security/pdfUpload.ts) · [Worker](server/src/security/pdfExtraction.ts) · [Deletion tests](server/tests/caseDeletion.test.ts) |
+| PDF ingestion | PDF magic-byte validation, file and request limits, worker page/text/time limits, and bounded concurrency. Per-user authorization gates SQLite queries and access to private originals. Originals use case-scoped paths with recoverable storage operations. [Upload checks](server/src/security/pdfUpload.ts) · [Worker](server/src/security/pdfExtraction.ts) · [Deletion tests](server/tests/caseDeletion.test.ts) |
 | Consent and model boundary | Reversible PII masking, signed short-lived approval of the exact preview, escaped excerpts within `<document_content>` and `<untrusted_document>`, and strict Zod response validation. Originals and token maps stay local. [Redactor](server/src/security/piiRedactor.ts) · [Preview and analysis](server/src/routes/caseAnalysis.ts) · [Pipeline tests](server/tests/rejectionPipeline.test.ts) |
 | Grounding and human review | Check allowed sources, page coordinates and contiguous quotes, then recheck against local source text. Policy authority and applicability need human review. Unverified rules show **Verification required**. [Grounding guard](server/src/engines/groundingGuard.ts) · [Persistence](server/src/db/analysisResults.ts) |
 | Deterministic evaluation | Pure TypeScript checks safe-integer paise, calendar dates, and readiness using weights of 30/25/20/15/10. Replay compares grounds across saved rounds and checks correction dates. A deadline requires a source-backed, human-verified rule. [Engines](server/src/engines/) · [Replay tests](server/tests/rejectionReplay.test.ts) |
@@ -110,16 +117,21 @@ Complete Stage 8 (Automate) by creating automated CI checks and a one-command ev
 
 ## Verification
 
-`npm test` passed **116 tests across 14 test files**. Both workspaces passed `npm run typecheck`. The suite covers authentication, owner isolation, multipart uploads, grounding, replay, safe retries, and storage recovery. OpenAI responses are mocked. The Compose troubleshooting session rebuilt and started the container, checked HTTP 200 at the homepage and `/api/health`, and verified SQLite on the bind mount. Stage 8 also verified the evaluator script on Node 20 and Node 22 and the CI Docker build command locally.
+This Stage 7 refresh passed **121 tests across 16 files** with `npm test -- --maxWorkers=2`. The default-worker run reached the five-second timeout in the credential rate-limit test. Root `tsc --noEmit` passed. A localhost API smoke test loaded the three-round seeded demo, uploaded all four checked-in sample PDFs as a separate two-round case, confirmed the repeated invoice ground, and downloaded the case snapshot. The suite covers authentication, owner isolation, multipart uploads, grounding, replay, safe retries, and storage recovery. OpenAI responses are mocked. In the historical verification, the Compose troubleshooting session rebuilt and started the container, checked HTTP 200 at the homepage and `/api/health`, and verified SQLite on the bind mount. Stage 8 also verified the evaluator script on Node 20 and Node 22 and the CI Docker build command locally.
 
 ## Screenshots & Session Artifacts
 
-Place new submission captures in [docs/evidence/](docs/evidence/). Use the synthetic fixture and omit secrets and personal data.
+### Codex in the editor
 
-- [ ] Codex prompts and responses for each lifecycle stage, with reasoning settings visible where available.
-- [ ] Demo Judge Quick-Login and the synthetic case analysis, including the readiness score changing from 43 to 53.
-- [ ] Rejection Replay showing the reappearing invoice objection and prior correction.
-- [ ] Resolution package drawer and synthetic PDF export.
-- [ ] Terminal output for Vitest, typechecking, and Docker Compose startup.
+![VS and Codex](docs/evidence/VS%20and%20Codex.png)
 
-Existing walkthrough images include [landing](docs/screenshots/landing.png), [case analysis](docs/screenshots/case-analysis.png), [Replay](docs/screenshots/rejection-replay.png), and [resolution package](docs/screenshots/resolution-package.png).
+### Test run in Codex
+
+![Test run in Codex](docs/evidence/test%20in%20codex.png)
+
+Walkthrough captures show the [landing page](docs/screenshots/landing.png), [case analysis](docs/screenshots/case-analysis.png), [Rejection Replay](docs/screenshots/rejection-replay.png), and [resolution package](docs/screenshots/resolution-package.png).
+
+### Codex session and feedback ID
+
+- **Codex session ID or link** — Pending
+- **Codex feedback ID or link** — Pending

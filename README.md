@@ -1,8 +1,10 @@
 # JusticeOS
 
-**From rejection to resolution.** JusticeOS is a local-first workspace for analyzing medical reimbursement rejections in India. It links each objection to the documents that support or challenge it, tracks recurring objections across rejection rounds, and prepares a resolution package for human review.
+[Watch the 3-minute Demo Walkthrough (video link pending)](#demo-walkthrough-video)
 
-A generic chatbot can summarize a rejection letter. JusticeOS keeps the case history in SQLite, so **Rejection Replay** can show when the same ground returns and point to a documented corrective submission. Deterministic TypeScript checks handle amounts, dates, grounding, and readiness. People decide whether evidence is sufficient and what to submit.
+Medical reimbursement claims can be rejected round after round, even after a claimant supplies the requested evidence. Reconstructing which objection appeared, what the claimant sent, and which rule the office cited takes time and can leave gaps in an appeal.
+
+JusticeOS is a local-first workspace for medical reimbursement rejections in India. A stateless chatbot can summarize an individual notice. JusticeOS saves rounds, findings, and supporting documents in SQLite so **Rejection Replay** can show when a ground returns and surface earlier evidence. Deterministic TypeScript guardrails reconcile amounts, check chronology, validate citations, and score readiness. The claimant reviews the findings and decides what to submit.
 
 ## Features
 
@@ -17,32 +19,33 @@ A generic chatbot can summarize a rejection letter. JusticeOS keeps the case his
 
 ![JusticeOS landing page with the Load Demo Case button and multi-PDF case creation form](docs/screenshots/landing.png)
 
-## Run locally
+## Quickstart
 
-You need one of the Node.js versions supported by the root package (20.19+ on the 20.x line, 22.13+ on the 22.x line, 24.x, or 26.x) and npm. From the repository root:
+### Docker Compose
 
-```bash
-npm install && npm run dev
-```
+1. Install Docker with Compose. From the repository root, create a root `.env` from [.env.example](.env.example) if needed. Set `JWT_SECRET` to a random value of at least 32 characters. Generate one with `openssl rand -hex 32`. Leave `OPENAI_API_KEY` empty for the offline walkthrough.
+2. Create the writable bind-mount directory and start the app.
 
-Open **http://localhost:5173**. The root dev command starts Vite and Express together. Vite proxies `/api` requests to Express on port `3001`. Choose **Create Account** to register with your email and a password of at least eight characters. Use **Sign In** on later visits.
+   ```bash
+   mkdir -p data
+   export JUSTICE_UID="$(id -u)" JUSTICE_GID="$(id -g)"
+   docker compose up --build
+   ```
 
-Choose **Demo Judge Quick-Login** to sign in to a fresh development-only account, then choose **Load Demo Case (JOS-2026-001)** to try the workflow without an API key or uploads.
+3. Open **http://localhost:5000**. Choose **Create Account** with an email and a password of at least eight characters. In this production-mode container, use your account to load the synthetic demo.
+4. Stop the service with `docker compose down`. SQLite and original uploads persist in the host’s `./data` directory, mounted at `/app/data` in the container.
 
-### Run with Docker Compose
+### Local Node
 
-With Docker and Docker Compose installed, create a root `.env` with a high-entropy `JWT_SECRET` of at least 32 characters. The command below uses OpenSSL to generate one if `.env` is missing. For an existing file, keep your secret or add one if needed. See [.env.example](.env.example) for optional settings.
+1. Install npm and a supported Node.js version (20.19+ on the 20.x line, 22.13+ on the 22.x line, 24.x, or 26.x).
+2. From the repository root, run the development stack.
 
-```sh
-if [ ! -f .env ]; then
-  secret="$(openssl rand -hex 32)" && (umask 077 && printf 'JWT_SECRET=%s\n' "$secret" > .env)
-fi
-mkdir -p data
-export JUSTICE_UID="$(id -u)" JUSTICE_GID="$(id -g)"
-docker compose up --build
-```
+   ```bash
+   npm install && npm run dev
+   ```
 
-Open **http://localhost:5000** for local use. For a public deployment, set `CLIENT_ORIGIN` to your public HTTPS origin and point a host-side HTTPS reverse proxy at port 5000. The SQLite database and uploaded PDFs live in `./data` on the host. Use `docker compose down` to stop the service. Compose runs in production mode. Choose **Create Account**, then **Load Demo Case (JOS-2026-001)** to see the same synthetic case.
+3. Open **http://localhost:5173**. Vite proxies API requests to Express on port `3001`. Choose **Create Account** for a reusable account or **Demo Judge Quick-Login** for a fresh development-only session.
+4. Select **Load Demo Case (JOS-2026-001)** for the seeded walkthrough or **New case** for the PDF upload walkthrough.
 
 ### Analyze your own PDFs
 
@@ -54,7 +57,7 @@ Open **http://localhost:5000** for local use. For a public deployment, set `CLIE
 | Environment variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `3001` | Express port. Set it at the root when starting both workspaces so the dev proxy uses the same port. |
-| `DATA_DIR` | `./data` locally; `/app/data` in production | Directory for the SQLite database (`justice-os.sqlite`) and uploaded PDFs (`justice-os-uploads/`). |
+| `DATA_DIR` | `./data` relative to the server process locally, `/app/data` with `NODE_ENV=production` | Directory for the SQLite database (`justice-os.sqlite`) and uploaded PDFs (`justice-os-uploads/`). |
 | `OPENAI_API_KEY` | Unset | Optional server-side key for opted-in analysis. Supply it in the process environment and keep it out of client code and Git. |
 | `NODE_ENV` | Production behavior for direct startup | `npm run dev` explicitly opts into development when unset. Deployments require HTTPS authentication cookies. |
 | `CLIENT_ORIGIN` | `http://localhost:5173` in development | Trusted frontend origin for credentialed API requests. Required as an HTTPS origin for public deployments. Docker Compose defaults to `http://localhost:5000` for local use. `APP_ORIGIN` remains a fallback. Set this for a custom dev port or hostname. |
@@ -89,9 +92,13 @@ Vitest covers the SQLite schema, deterministic engines, and the analysis pipelin
 
 Builds go to `client/dist/` and `server/dist/`. The dev proxy is the default local way to run the full app. In production, Express serves the built client and the same-origin `/api` routes.
 
+## Demo Walkthrough video
+
+The 3-minute video link is pending.
+
 ## Walkthrough · JOS-2026-001
 
-In native development, choose **Demo Judge Quick-Login** and then **Load Demo Case (JOS-2026-001)**. The quick-login button creates a fresh judge session each time. You can sign in with a regular account to reopen its saved cases.
+From either Quickstart, select **Load Demo Case (JOS-2026-001)** after signing in. A regular account lets you reopen its saved cases.
 
 The synthetic case follows an 83-year-old retired employee with an original claim of **₹3,50,000** and **₹2,00,000** disputed. All the sample documents, rules, and correspondence are fictional. The document viewer displays seeded extracts for the demo and can download originals for cases created from uploaded PDFs.
 
@@ -127,6 +134,16 @@ Open **Resolution package**, edit the formal appeal letter, and review **Evidenc
 
 ![Resolution package drawer with the editable appeal letter, evidence index and chronology tabs, and the download button](docs/screenshots/resolution-package.png)
 
+## Walkthrough · Upload the sample PDFs
+
+The [four synthetic PDFs](samples/) form a separate two-round case, with fictional claim reference `JOS-SAMPLE-2026-001`. Run with `OPENAI_API_KEY` unset or empty to use the local heuristic analyzer.
+
+1. Choose **New case**. Use **Medical reimbursement** as the category and **North District Public Employee Medical Claims Cell** as the institution. Enter `350000` for the claimed amount, `150000` as the walkthrough’s example approved amount, and `2026-10-12` as the first rejection notice date.
+2. Upload [03_rejection_notice_round1.pdf](samples/03_rejection_notice_round1.pdf) as **Rejection notice**. Upload [01_hospital_invoice_and_receipt.pdf](samples/01_hospital_invoice_and_receipt.pdf) and [02_submission_acknowledgement.pdf](samples/02_submission_acknowledgement.pdf) as **Supporting evidence**. Choose **Create case** and inspect the invoice objection and its candidate evidence.
+3. Choose **Add Next Rejection Round**. Enter `2026-11-03` and upload [04_rejection_notice_round2_recurring.pdf](samples/04_rejection_notice_round2_recurring.pdf) as **Rejection notice**. Leave the updated approved amount blank to keep the original amount, then choose **Add rejection round**.
+4. Open **Rejection Replay** to compare the invoice ground across both notices. The acknowledgement is dated 28 September, before the first notice, so it documents earlier receipt. Use the seeded demo to see the **Previously addressed** and **Reappeared** labels for a dated correction after an earlier notice. Review the consumables ground separately. Its notice supplies no policy clause, so it remains **Verification required**.
+5. Open **Resolution package**, review the draft, evidence index, and chronology, and choose **Download Resolution Package (PDF)**.
+
 ## Architecture
 
 ### End-to-End 7-Stage Rejection Intelligence & Replay Pipeline
@@ -146,21 +163,23 @@ flowchart TD
     History -->|"Prior grounds and documented corrections"| Track
 ```
 
-### Security & Deterministic Guardrail Boundary
+### Security & Deterministic Guardrail Architecture
 
 ```mermaid
 flowchart TD
     Browser["Browser"] --> Auth["Rate-limited scrypt password verification"]
     Auth -->|"Signed HttpOnly JWT cookie"| Browser
     Browser --> Gate["Trusted origin on mutations · live SQLite session · case ownership"]
-    Gate --> PDF["PDF magic bytes and bounded worker parsing"]
+    Gate --> Scope["Per-user case authorization"]
+    Scope --> PDF["PDF magic-byte validation and bounded worker parsing"]
+    Scope --> Stored
     subgraph Local["Local processing and persistence"]
-      Stored[("Private originals, SQLite page text and case history")]
+      Stored[("Owner-scoped SQLite records and private case files under DATA_DIR")]
       Redact["Reversible PII redaction · token map stays local"]
       Review["Review redacted preview and approve exact revision"]
       Fallback["Local PDF-text heuristics"]
       Shape["Strict Zod response validation"]
-      Engines["Pure TypeScript · financial, chronology, grounding and readiness"]
+      Engines["Pure TypeScript · integer-paise math, chronology, grounding and readiness"]
       Output["Grounded findings · human review · local draft rehydration"]
       Stored --> Redact --> Review
       Stored --> Fallback --> Engines
@@ -168,7 +187,7 @@ flowchart TD
       Shape --> Engines --> Output
     end
     PDF --> Stored
-    Review -->|"Escaped JSON inside &lt;untrusted_document&gt;"| Model["OpenAI Structured Outputs"]
+    Review -->|"Escaped JSON inside &lt;document_content&gt; and &lt;untrusted_document&gt;"| Model["OpenAI Structured Outputs"]
     Model --> Shape
     Output --> Browser
 ```
