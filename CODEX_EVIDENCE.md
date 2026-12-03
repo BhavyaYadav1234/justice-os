@@ -1,37 +1,111 @@
-# Codex evidence
+# JusticeOS Codex evidence
 
-This record follows JusticeOS from the initial medical reimbursement specification through authenticated workflow verification and handoff. The evidence comes from the development session, repository history, source files, automated tests, and the original local browser walkthrough.
+**GeeksforGeeks × OpenAI Build with Codex submission**
 
-## Five-phase SDLC log
+The eight stages describe the engineering lifecycle. The seven stages in the [README pipeline](README.md#end-to-end-7-stage-rejection-intelligence--replay-pipeline) describe the product workflow.
 
-| Phase | Work completed with Codex | Evidence |
-| --- | --- | --- |
-| **1 · Requirements and planning** | Scoped the MVP around medical reimbursement rejections, evidence mapping, recurring objections, five readiness weights, and an editable resolution package. Set human review, source verification, and an offline synthetic case as acceptance criteria. Later requirements added passwordless sign-in, case isolation, upload and privacy controls, deterministic verification, case audit and deletion, and escalation guidance. | Starting commit `e1b60b9`, [product specification](SPEC.md), [engineering and agent guidelines](AGENTS.md) |
-| **2 · Architecture and design** | Scaffolded React/Vite and Express npm workspaces with a same-origin development proxy. Designed SQLite case-scoped foreign keys, server-side OTP challenges and sessions, and per-case upload directories. Established the boundary between local originals and opt-in redacted model input. Designed deletion around staging the upload directory, a SQLite cascade, rollback restoration, and recoverable file purge. | `50613fd`, [root scripts](package.json), [SQLite schema](server/src/db/schema.ts), [security diagrams](README.md#security-architecture), [deletion service](server/src/db/caseDeletion.ts) |
-| **3 · Implementation** | Built readiness scoring and three-round Replay, the strict five-stage analysis pipeline, and the synthetic offline fixture. Connected multipart uploads, the workspace, evidence navigation, and the editable jsPDF export. Added OTP and case ownership, PDF and prompt controls, reversible PII masking, financial reconciliation, chronology and grounding, plus audit logs, hard deletion, and the Escalation Navigator. | Core commits `89be707`, `20fcbb2`, `3661ef1`; security and lifecycle commits `ea76380`, `740b161`, `1945671`, `2193878`; [auth routes](server/src/routes/auth.ts), [case routes](server/src/routes/cases.ts), [workspace](client/src/Workspace.tsx) |
-| **4 · Verification and refinement** | Used Vitest for schema invariants, OTP expiry and lockout, ownership, PDF size and signatures, PII round-tripping, strict mocked OpenAI outputs, deterministic engines, escalation dates, and deletion recovery. Added Supertest against the same Express app factory used at runtime, with real multipart uploads and independent cookie agents. Checked both the successful cascade and an injected SQLite rollback. The suite passes response data into the same checklist and scorer as the workspace to verify the 43-to-53 change. Earlier browser checks exercised the offline demo, uploads and downloads, Replay navigation, PDF export, and mobile layout. | [Supertest workflow](server/tests/authenticatedWorkflow.test.ts), [OTP tests](server/tests/auth.test.ts), [pipeline tests](server/tests/rejectionPipeline.test.ts), [deletion tests](server/tests/caseDeletion.test.ts), [walkthrough screenshots](README.md#walkthrough--jos-2026-001) |
-| **5 · Release documentation and handoff** | Wrote the local setup and configuration guide, API inventory, and synthetic-case walkthrough. Documented the current security boundaries, the limits of identifier masking, ownerless legacy cases, local workspace state, and deletion recovery. Kept the offline judge workflow reproducible without an OpenAI key or an OTP delivery service. | `ae64f88`, [setup and verification commands](README.md#run-locally), [API inventory](README.md#api), [synthetic screenshots](docs/screenshots/) |
+## Eight-stage lifecycle traceability
 
-The authenticated-workflow verification run passed all 86 tests across 13 files with `npm test -- --maxWorkers=2`. Both workspaces passed `npm run typecheck`.
+| Stage | Actual Git commits and artifacts | Engineering decision | Reasoning effort rationale |
+| --- | --- | --- | --- |
+| 1 · Understand | `e1b60b9` introduced [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). `853fec2` audited baseline `d44edb3` in the [repository assessment](docs/STAGE1_UNDERSTAND.md). | Trace the requirements to code and identify gaps in real-case Replay, grounding and deterministic checks. | **High** suits a cross-layer audit of code, data, and trust boundaries. |
+| 2 · Plan | `5392da8` added the [implementation blueprint](docs/STAGE2_PLAN.md). `50613fd` supplies the workspace and schema baseline. | Specify same-case foreign keys, repeatable migrations, preview approval, integer paise and normalized calendar dates. | **High** suits security and schema contracts that constrain later stages. |
+| 3 · Build | `89be707` added scoring and Replay, `20fcbb2` added analysis and the demo, and `3661ef1` built the workspace. `3f996a8` replaced OTP with scrypt. `385ed82` connected live case uploads and later rounds. | Store case history in SQLite and combine structured extraction with a local fallback. | **High** suits auth, migrations, and persisted analysis. **Medium** suits wiring the UI to established contracts. |
+| 4 · Test | `89be707` added engine tests, `d44edb3` added the [Supertest workflow](server/tests/authenticatedWorkflow.test.ts), `385ed82` tested later-round Replay, and `adfb208` added a Compose auth regression. | Use synthetic PDF buffers, separate cookie agents, isolated SQLite data, and mocked OpenAI responses. | **Medium** suits focused assertions. **High** suits deriving failure cases for consent, isolation, and rollback. |
+| 5 · Review | `e8daa3f` committed the [security review and remediation](docs/STAGE5_REVIEW.md). | Inspect ingestion budgets, same-origin access, preview binding, citation integrity, and error handling. The review records the OTP-era implementation. | **High** suits reasoning about interactions between independent controls. |
+| 6 · Fix | `0139f4b` fixed the OTP-era proxy and origin checks. `e8daa3f` hardened uploads and approvals. `adfb208` fixed local Compose startup. | Bind consent to the exact preview and require trusted origins. Keep Secure production cookie attributes in local Compose mode. | **Medium** suits the narrow proxy and startup fixes. **High** suits ingestion recovery and consent fixes. |
+| 7 · Document | `ae64f88`, `d44edb3`, and `7b5fb60` are prior documentation commits. This revision updates the [README](README.md), evidence record, license, and environment example. | Explain both startup paths and label historical evidence separately from present behavior. | **Medium** suits checking documentation claims against source and history. |
+| 8 · Automate | `d44edb3` added repeatable Supertest checks. `5edc502` added the [Docker build](Dockerfile) and [Compose startup](docker-compose.yml). `adfb208` added the startup regression. | Use repeatable [test, typecheck, and build scripts](package.json). Scheduled Codex automation and CI have no recorded implementation in the inspected history. | **Medium** suits packaging known checks. **High** would suit unattended credentialed deployment or workflow design. |
 
-## Model selection record
+The effort labels are retrospective recommendations, not recorded settings. Actual Codex effort settings and model IDs are unavailable in the inspected records. The app’s separate runtime model defaults to `gpt-4o-mini`. [Pipeline configuration](server/src/ai/rejectionPipeline.ts)
 
-The available session record identifies Codex as the coding agent for the backend and UI work. Exact coding model IDs and reasoning-effort settings were unrecorded.
+## Prompt record
 
-| Workstream | Selection evidence |
+| Stage | What the record supports |
 | --- | --- |
-| Backend logic and validation | Codex implemented the schema, deterministic engines, structured-output integration, and tests. |
-| UI implementation and integration | Codex implemented the React views, upload flow, appeal workspace, and PDF export with the repository’s existing stack. |
-| JusticeOS runtime analysis | The application pipeline defaults to `gpt-4o-mini` and accepts an explicit model option when called programmatically. This applies to opted-in analysis. The synthetic demo runs offline. [Pipeline configuration](server/src/ai/rejectionPipeline.ts) |
+| Understand | Original prompt unavailable. The [assessment](docs/STAGE1_UNDERSTAND.md) identifies the inspected baseline, requirements, and findings. |
+| Plan | Original prompt unavailable. The [blueprint](docs/STAGE2_PLAN.md) records the resulting architecture and contracts. |
+| Build | The password migration and live analysis prompts appear verbatim below. |
+| Test | Verbatim requirements in those requests appear below. A separate Stage 4 prompt is unavailable. |
+| Review | Original prompt unavailable. The [review](docs/STAGE5_REVIEW.md) records the issues and verification. |
+| Fix | The Docker command and exact failing startup message are preserved below. |
+| Document | The current Stage 7 request appears verbatim below. |
+| Automate | The containerization prompt appears verbatim below. A separate scheduled automation prompt is unavailable. |
 
-## How AGENTS.md shaped the implementation
+### Build and test prompts
 
-| Rule | Implementation and evidence |
+```text
+Replace the email OTP authentication flow with standard email + password authentication while keeping the existing `HttpOnly` JWT session cookies, rate limiting, and Demo Judge Quick-Login intact:
+1. Database (`server/src/db/schema.ts`): Add a `password_hash` column to `users` (and drop/deprecate `otp_challenges` and Nodemailer SMTP code).
+2. Backend Auth Routes (`/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`):
+   - Use Node's built-in `crypto.scryptSync` with a random per-user salt (and `crypto.timingSafeEqual`) to hash and verify passwords (minimum 8 characters), requiring zero external native dependencies.
+   - Issue the same `HttpOnly` JWT cookie on successful registration or login, and keep the Demo Judge Quick-Login endpoint working for one-click evaluator testing.
+3. Frontend (`/client`): Update the sign-in screen to a clean Email + Password form with a Sign In / Create Account toggle, plus the Demo Judge Quick-Login button.
+4. Tests: Update the auth unit and integration tests in `/server` to cover registration, valid login, wrong-password rejection (`401`), and cross-user case isolation (`403`). Run `tsc --noEmit` and `npm test` to verify all tests pass.
+```
+
+```text
+Ensure the custom case creation and live analysis flow works end-to-end in `/server` and `/client`:
+1. Backend (`POST /api/cases` and `POST /api/cases/:id/rounds`): Accept multipart PDF uploads (rejection notice, supporting evidence, policy rules) plus case metadata (category, institution, claimed amount, approved amount, rejection date).
+2. Extract per-page text with `pdf-parse`, apply `piiRedactor`, run the OpenAI Structured Outputs pipeline when `OPENAI_API_KEY` is set, and provide a deterministic PDF-text heuristic fallback analyzer (clearly labeled `analysisMode: 'heuristic_fallback'`) when `OPENAI_API_KEY` is absent so custom uploads never fail.
+3. Run `financialReconciler`, `chronologyValidator`, `groundingGuard`, `rejectionReplay`, and `readinessScorer` on the results and persist everything in SQLite.
+4. Frontend: Ensure the "New Case" modal/page allows entering all fields, uploading multiple PDFs with document role tags, submitting for live analysis, and uploading a subsequent rejection letter (`Add Next Rejection Round`) on any case to trigger Rejection Replay live.
+5. Add a Supertest integration test creating a custom case with synthetic PDF buffers and verifying the analyzed JSON response. Run `npm test`.
+```
+
+### Containerization prompt and startup fix
+
+```text
+Add clean containerization support without altering native `npm run dev` behavior:
+1. Create a multi-stage `Dockerfile` in the root directory that builds `/client` (`npm run build`), compiles `/server`, serves the built static client from Express in production mode, and persists SQLite data in `/app/data`.
+2. Create `docker-compose.yml` exposing port `5000`, mounting `./data:/app/data` for SQLite persistence, and loading `.env`.
+3. Create `.dockerignore` excluding `node_modules`, `.git`, `dist`, and local `.env` / `*.sqlite` files.
+```
+
+The user then ran `docker compose up --build`. The image built, then origin validation failed with this exact message. The fix is in `adfb208`.
+
+> Invalid input: expected string, received undefined
+
+### Stage 7 prompt
+
+```text
+Inspect `git log --oneline`, `AGENTS.md`, `SPEC.md`, `Dockerfile`, `docker-compose.yml`, `/server`, and `/client`, then complete Stage 7 (Document) for the GeeksforGeeks x OpenAI Build with Codex submission:
+
+1. Update `README.md` with:
+   - Project overview, value proposition (stateful Rejection Replay + deterministic guardrails vs. generic chatbots), and feature breakdown.
+   - Two clean Mermaid diagrams: (a) End-to-End 7-Stage Rejection Intelligence & Replay Pipeline, and (b) Security & Deterministic Guardrail Boundary (scrypt password auth + HttpOnly JWT cookies, case-level authorization, PDF magic-byte validation, reversible PII redaction, `<untrusted_document>` delimiters, and pure TypeScript financial/chronology/grounding/readiness engines).
+   - Quickstart instructions for BOTH native local mode (`npm install && npm run dev`) and containerized mode (`docker compose up --build`), plus a walkthrough of the Demo Judge Quick-Login and synthetic case `JOS-2026-001`.
+2. Create `CODEX_EVIDENCE.md` documenting:
+   - Complete 8-stage lifecycle traceability table (`Understand -> Plan -> Build -> Test -> Review -> Fix -> Document -> Automate`) mapped to our actual `git log` commits.
+   - Exact prompts and engineering decisions used across each stage, explicitly explaining why High vs. Medium reasoning effort was selected per task.
+   - Summary of security controls, deterministic guardrails, and current Vitest test suite results (113+ tests passing).
+   - A dedicated "Screenshots & Session Artifacts" section linking to `docs/evidence/` (create `docs/evidence/.gitkeep` and a brief checklist of screenshots to drop in).
+3. Ensure an MIT `LICENSE` file exists in the root directory and `.env.example` accurately lists all current environment variables (`PORT`, `JWT_SECRET`, `OPENAI_API_KEY`, `NODE_ENV`, `CLIENT_ORIGIN`).
+```
+
+## Security and deterministic guardrails
+
+| Control | Implementation and evidence |
 | --- | --- |
-| Deterministic arithmetic, chronology, and readiness | Financial reconciliation uses integer paise, chronology uses calendar dates, and Replay compares stored correction and notice dates. The workspace uses the shared TypeScript scorer with fixed weights. [Engines](server/src/engines/) |
-| Strict validation of OpenAI responses | Each stage requests structured output against a strict Zod schema and parses the result before passing it to later stages or persistence. [Pipeline tests](server/tests/rejectionPipeline.test.ts) |
-| Ground legal citations in supplied documents | The pipeline checks exact extracts and document kinds. The case route also verifies the case-scoped SQLite document, filename, and page count. Unsupported sources or missing policy clauses produce `Verification required`. [Grounding tests](server/tests/groundingGuard.test.ts) |
-| Treat PDF text as untrusted | Model context uses `<untrusted_document>` inside `<document_content>`. Delimiter characters are escaped, recognized identifiers are masked, and the prompt instructs the model to ignore commands in document text. [Pipeline and privacy tests](server/tests/rejectionPipeline.test.ts), [redaction tests](server/tests/piiRedactor.test.ts) |
-| Preserve human review | SQLite defaults `requires_human_review` to true. The workspace lets people edit and export the appeal. Users submit it themselves. [Schema](server/src/db/schema.ts), [resolution drawer](client/src/ResolutionDrawer.tsx) |
-| Preserve offline operation | Signed-in users can load independent copies of the synthetic case without OpenAI. Case creation preserves the original PDFs for manual review when analysis is unavailable. [Sample loader](server/src/seed/sampleCase.ts), [authenticated workflow](server/tests/authenticatedWorkflow.test.ts) |
-| Verify each feature stage | The repository records scoped feature commits. Run `npm test`, `npm run typecheck`, and `npm run build` from the root to reproduce the verification. [Root scripts](package.json) |
+| Authentication and authorization | Node scrypt with a per-user salt and timing-safe comparison. Signed HttpOnly JWT cookies backed by live SQLite sessions, logout revocation, origin allowlisting, rate limits and owner-scoped access. [Auth routes](server/src/routes/auth.ts) · [Auth tests](server/tests/auth.test.ts) |
+| PDF ingestion | PDF magic-byte validation, file and request limits, worker page/text/time limits, and bounded concurrency. Private originals use case-scoped paths with recoverable storage operations. [Upload checks](server/src/security/pdfUpload.ts) · [Worker](server/src/security/pdfExtraction.ts) · [Deletion tests](server/tests/caseDeletion.test.ts) |
+| Consent and model boundary | Reversible PII masking, signed short-lived approval of the exact preview, escaped excerpts within `<document_content>` and `<untrusted_document>`, and strict Zod response validation. Originals and token maps stay local. [Redactor](server/src/security/piiRedactor.ts) · [Preview and analysis](server/src/routes/caseAnalysis.ts) · [Pipeline tests](server/tests/rejectionPipeline.test.ts) |
+| Grounding and human review | Check allowed sources, page coordinates and contiguous quotes, then recheck against local source text. Policy authority and applicability need human review. Unverified rules show **Verification required**. [Grounding guard](server/src/engines/groundingGuard.ts) · [Persistence](server/src/db/analysisResults.ts) |
+| Deterministic evaluation | Pure TypeScript checks safe-integer paise, calendar dates, and readiness using weights of 30/25/20/15/10. Replay compares grounds across saved rounds and checks correction dates. A deadline requires a source-backed, human-verified rule. [Engines](server/src/engines/) · [Replay tests](server/tests/rejectionReplay.test.ts) |
+| Offline operation | The synthetic case and local `heuristic_fallback` are usable without a model key. Users can review and export a package for their own submission. [Synthetic fixture](server/src/seed/sampleCase.ts) · [Heuristics](server/src/ai/heuristicAnalysis.ts) |
+
+## Verification
+
+`npm test` passed **116 tests across 14 test files**. Both workspaces passed `npm run typecheck`. The suite covers authentication, owner isolation, multipart uploads, grounding, replay, safe retries, and storage recovery. OpenAI responses are mocked. The Compose troubleshooting session rebuilt and started the container, checked HTTP 200 at the homepage and `/api/health`, and verified SQLite on the bind mount.
+
+## Screenshots & Session Artifacts
+
+Place new submission captures in [docs/evidence/](docs/evidence/). Use the synthetic fixture and omit secrets and personal data.
+
+- [ ] Codex prompts and responses for each lifecycle stage, with reasoning settings visible where available.
+- [ ] Demo Judge Quick-Login and the synthetic case analysis, including the readiness score changing from 43 to 53.
+- [ ] Rejection Replay showing the reappearing invoice objection and prior correction.
+- [ ] Resolution package drawer and synthetic PDF export.
+- [ ] Terminal output for Vitest, typechecking, and Docker Compose startup.
+
+Existing walkthrough images include [landing](docs/screenshots/landing.png), [case analysis](docs/screenshots/case-analysis.png), [Replay](docs/screenshots/rejection-replay.png), and [resolution package](docs/screenshots/resolution-package.png).

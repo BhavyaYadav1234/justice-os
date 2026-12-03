@@ -2,6 +2,19 @@
 
 **From rejection to resolution.** JusticeOS is a local-first workspace for analyzing medical reimbursement rejections in India. It links each objection to the documents that support or challenge it, tracks recurring objections across rejection rounds, and prepares a resolution package for human review.
 
+A generic chatbot can summarize a rejection letter. JusticeOS keeps the case history in SQLite, so **Rejection Replay** can show when the same ground returns and point to a documented corrective submission. Deterministic TypeScript checks handle amounts, dates, grounding, and readiness. People decide whether evidence is sufficient and what to submit.
+
+## Features
+
+| Feature | What you can do |
+| --- | --- |
+| Rejection intelligence | Upload role-tagged PDFs and extract grounds with opt-in OpenAI Structured Outputs or the local PDF-text fallback. |
+| Evidence and policy review | Open exact notice, evidence, and policy excerpts by document and page. Review applicability before treating a requirement as verified. |
+| Rejection Replay | Compare saved rounds, see repeated grounds, and distinguish a repeated ground from one that reappeared after a documented correction. |
+| Deterministic checks | Reconcile integer-paise amounts, check calendar chronology, and score appeal readiness on a 100-point checklist. |
+| Resolution package | Edit the appeal letter and export it with the evidence index and chronology as a PDF. |
+| Case management | Reopen cases, add rejection rounds, review the audit trail, and delete case records and uploaded originals. |
+
 ![JusticeOS landing page with the Load Demo Case button and multi-PDF case creation form](docs/screenshots/landing.png)
 
 ## Run locally
@@ -9,8 +22,7 @@
 You need one of the Node.js versions supported by the root package (22.13+ on the 22.x line, 24.x, or 26.x) and npm. From the repository root:
 
 ```bash
-npm ci
-npm run dev
+npm install && npm run dev
 ```
 
 Open **http://localhost:5173**. The root dev command starts Vite and Express together. Vite proxies `/api` requests to Express on port `3001`. Choose **Create Account** to register with your email and a password of at least eight characters. Use **Sign In** on later visits.
@@ -19,14 +31,18 @@ Choose **Demo Judge Quick-Login** to sign in to a fresh development-only account
 
 ### Run with Docker Compose
 
-Create a root `.env` with `JWT_SECRET` set to a high-entropy secret of at least 32 characters. `OPENAI_API_KEY` is optional. Create the bind mount directory before starting Compose so the container can write to it.
+With Docker and Docker Compose installed, create a root `.env` with a high-entropy `JWT_SECRET` of at least 32 characters. The command below uses OpenSSL to generate one if `.env` is missing. For an existing file, keep your secret or add one if needed. See [.env.example](.env.example) for optional settings.
 
 ```sh
+if [ ! -f .env ]; then
+  secret="$(openssl rand -hex 32)" && (umask 077 && printf 'JWT_SECRET=%s\n' "$secret" > .env)
+fi
 mkdir -p data
-JUSTICE_UID="$(id -u)" JUSTICE_GID="$(id -g)" docker compose up --build
+export JUSTICE_UID="$(id -u)" JUSTICE_GID="$(id -g)"
+docker compose up --build
 ```
 
-Open **http://localhost:5000** for local use. For a public deployment, set `CLIENT_ORIGIN` to your public HTTPS origin and point a host-side HTTPS reverse proxy at port 5000. The SQLite database and uploaded PDFs live in `./data` on the host. Use `docker compose down` to stop the service.
+Open **http://localhost:5000** for local use. For a public deployment, set `CLIENT_ORIGIN` to your public HTTPS origin and point a host-side HTTPS reverse proxy at port 5000. The SQLite database and uploaded PDFs live in `./data` on the host. Use `docker compose down` to stop the service. Compose runs in production mode. Choose **Create Account**, then **Load Demo Case (JOS-2026-001)** to see the same synthetic case.
 
 ### Analyze your own PDFs
 
@@ -67,9 +83,11 @@ npm run build
 
 Vitest covers the SQLite schema, deterministic engines, and the analysis pipeline with mocked OpenAI responses. The Supertest workflow exercises the production Express middleware and routers with a temporary SQLite database, local upload storage, and test accounts. It covers registration, password sign-in, and logout, real multipart PDFs, case ownership, readiness scoring from API data, three-round Replay, the audit trail, and deletion rollback. It runs without external services. [Authenticated workflow tests](server/tests/authenticatedWorkflow.test.ts)
 
-Builds go to `client/dist/` and `server/dist/`. The dev proxy is the default local way to run the full app. A separate deployment must serve the client and route its same-origin `/api` requests to Express.
+Builds go to `client/dist/` and `server/dist/`. The dev proxy is the default local way to run the full app. In production, Express serves the built client and the same-origin `/api` routes.
 
 ## Walkthrough · JOS-2026-001
+
+In native development, choose **Demo Judge Quick-Login** and then **Load Demo Case (JOS-2026-001)**. The quick-login button creates a fresh judge session each time. You can sign in with a regular account to reopen its saved cases.
 
 The synthetic case follows an 83-year-old retired employee with an original claim of **₹3,50,000** and **₹2,00,000** disputed. All the sample documents, rules, and correspondence are fictional. The document viewer displays seeded extracts for the demo and can download originals for cases created from uploaded PDFs.
 
@@ -107,71 +125,55 @@ Open **Resolution package**, edit the formal appeal letter, and review **Evidenc
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    UI["React workspace"] -->|"Same-origin /api"| API["Express"]
-    API -->|"Multer and pdf-parse"| Files["Local PDFs and page extracts"]
-    API --> DB["SQLite"]
-    API -->|"Opted-in analysis"| AI["OpenAI Structured Outputs and Zod"]
-    DB --> Replay["Rejection Replay"]
-    Replay --> API
-    UI --> Score["Shared TypeScript readiness scorer"]
-    UI --> PDF["jsPDF export"]
-```
-
-| Area | Components |
-| --- | --- |
-| Client | [React and Vite entry point](client/src/main.tsx), [multi-PDF case form](client/src/CaseCreation.tsx), [case and Replay workspace](client/src/Workspace.tsx), [resolution drawer and PDF export](client/src/ResolutionDrawer.tsx). Styling uses Tailwind CSS and the Midnight Navy `#0F172A` and Intelligence Blue `#2563EB` palette. Icons use Lucide React. |
-| API and persistence | [Express routes](server/src/routes/cases.ts) validate form data with Zod and parse uploaded PDFs by page. [SQLite schema](server/src/db/schema.ts) stores cases, rejection rounds, documents, objections, and evidence mappings. Foreign keys keep evidence linked to the correct case. |
-| Optional analysis | [Rejection pipeline](server/src/ai/rejectionPipeline.ts) runs Rejection Analyst, Evidence Mapper, Policy Verifier, Contradiction Analyst, and Appeal Drafter. It checks proposed extracts against supplied document IDs and pages. Unverified requirements remain labeled `Verification required`. |
-| Deterministic logic | The [readiness scorer](server/src/engines/readinessScorer.ts) is shared with the client. [Replay](server/src/engines/rejectionReplay.ts) compares matching ground keys against earlier rounds in SQLite and checks the correction and notice dates. |
-| Offline demo | The [sample loader](server/src/seed/sampleCase.ts) seeds the same synthetic case on repeat requests and computes Replay from the stored history. |
-
-The readiness score consists of required documents (30), rejection grounds addressed (25), evidence mapped (20), rules verified (15), and submission procedure and deadline verified (10). Each checklist category awards proportional whole points rounded down. The last 10 points require both procedure and deadline verification.
-
-### Security architecture
-
-Requests pass through Helmet. The sign-in endpoints share an IP rate limit. Mutation routes require a trusted Origin header. Credentialed CORS uses the same allowlist. Development also accepts the loopback hostnames on port 5173. Case routes validate the signed cookie against the server-side session, and routes for existing cases check the authenticated user's ID against the case owner. Another user’s case returns 403. Missing cases, cases without an owner, and mismatched nested resources return 404. Logout revokes the session and clears the cookie.
+### End-to-End 7-Stage Rejection Intelligence & Replay Pipeline
 
 ```mermaid
-flowchart LR
-    B["Browser"] -->|"Same-origin API"| H["Helmet"]
-    H --> A["Account routes and IP rate limit"]
-    A --> C["SQLite users<br/>Salted scrypt password hashes"]
-    A -->|"Successful registration or sign-in"| S["SQLite session and signed JWT"]
-    S -->|"HttpOnly, SameSite=Lax in development, Strict and Secure in production"| B
-    H --> R["Case routes"]
-    R --> V["Verify JWT and look up live session"]
-    V --> O["Check owner on existing cases"]
-    O --> P["Case data, originals, audit trail and deletion"]
+flowchart TD
+    Intake["1. Case intake · category, institution, amounts and notice date"]
+    Upload["2. Document ingestion · role-tagged PDFs and per-page text"]
+    Analyze["3. Rejection intelligence · approved Structured Outputs or local heuristics"]
+    Ground["4. Evidence verification · exact excerpts, pages and policy review"]
+    Strategy["5. Resolution strategy · discrepancies, missing evidence and readiness"]
+    Prepare["6. Action preparation · editable appeal, evidence index and chronology"]
+    Track["7. Human review and tracking · export PDF and compare saved rounds"]
+    Intake --> Upload --> Analyze --> Ground --> Strategy --> Prepare --> Track
+    Track -->|"Add Next Rejection Round"| Upload
+    Ground -->|"Persist findings and source coordinates"| History[("SQLite case and round history")]
+    History -->|"Prior grounds and documented corrections"| Track
 ```
 
-Original PDFs stay on disk. Analysis sends a bounded set of approved redacted excerpts. The masking map remains in server memory and is used to restore identifiers in the local draft.
+### Security & Deterministic Guardrail Boundary
 
 ```mermaid
-flowchart LR
-    U["Authenticated multipart upload"] --> M["Multer: PDF signature and 10 MB per file"]
-    M --> X["Extract page text and count"]
-    X --> L["Local originals and SQLite metadata"]
-    X -->|"Opt-in and per-user limit"| P["Mask recognized identifiers and delimit untrusted text"]
-    P --> AI["OpenAI Structured Outputs"]
-    AI --> Z["Strict Zod validation and exact-extract checks"]
-    Z --> G["SQLite checks case, filename and page count"]
-    L --> G
-    G --> W["Case analysis and locally rehydrated draft"]
-    G -->|"Unsupported source"| F["Verification required"]
+flowchart TD
+    Browser["Browser"] --> Auth["Rate-limited scrypt password verification"]
+    Auth -->|"Signed HttpOnly JWT cookie"| Browser
+    Browser --> Gate["Trusted origin on mutations · live SQLite session · case ownership"]
+    Gate --> PDF["PDF magic bytes and bounded worker parsing"]
+    subgraph Local["Local processing and persistence"]
+      Stored[("Private originals, SQLite page text and case history")]
+      Redact["Reversible PII redaction · token map stays local"]
+      Review["Review redacted preview and approve exact revision"]
+      Fallback["Local PDF-text heuristics"]
+      Shape["Strict Zod response validation"]
+      Engines["Pure TypeScript · financial, chronology, grounding and readiness"]
+      Output["Grounded findings · human review · local draft rehydration"]
+      Stored --> Redact --> Review
+      Stored --> Fallback --> Engines
+      Stored --> Engines
+      Shape --> Engines --> Output
+    end
+    PDF --> Stored
+    Review -->|"Escaped JSON inside &lt;untrusted_document&gt;"| Model["OpenAI Structured Outputs"]
+    Model --> Shape
+    Output --> Browser
 ```
 
-Deletion stages the upload directory while the SQLite transaction removes the case and cascades to its linked records. A rollback restores the directory. After commit, the server purges staged files and retries an interrupted purge. Startup recovery uses SQLite to decide whether to restore or purge a staged directory.
+The readiness score assigns 30 points to required documents, 25 to grounds addressed, 20 to evidence mapped, 15 to verified rules, and 10 to verified procedure and deadline. An exact citation establishes where a quote appears. Authority and applicability still require human review. Unverified requirements display **Verification required**.
 
-```mermaid
-flowchart LR
-    C["Owner confirms deletion"] --> S["Stage upload directory"]
-    S --> T["SQLite cascade: case, rounds, documents, objections, evidence and audit"]
-    T -->|"Rollback"| R["Restore original directory"]
-    T -->|"Commit"| P["Purge staged files"]
-    P -->|"Interruption"| A["Retry or recover on startup"]
-```
+The API checks the signed session cookie against a live SQLite row on protected requests. Production cookies use `Secure` and `SameSite=Strict`. Development uses `SameSite=Lax`. Logout revokes the session. Another user’s case returns `403`. Missing, ownerless, or mismatched nested records return `404`. Deletion stages originals and cascades the database records. On rollback the originals are restored, and after commit the staged originals are purged.
+
+React, Vite, Tailwind CSS, and jsPDF power the [client](client/src/). Express, Multer, pdf-parse, SQLite, Zod, and the OpenAI SDK power the [server](server/src/). The [engineering evidence](CODEX_EVIDENCE.md) links the controls to source code and tests.
 
 ### API
 
@@ -197,3 +199,5 @@ flowchart LR
 Analysis and Replay results are saved for each round. Manual readiness checklist changes and letter edits are held in the open workspace, so export the package before leaving it.
 
 See [SPEC.md](SPEC.md) for the product specification, [AGENTS.md](AGENTS.md) for engineering rules, and [CODEX_EVIDENCE.md](CODEX_EVIDENCE.md) for the development record.
+
+JusticeOS is available under the [MIT License](LICENSE).
