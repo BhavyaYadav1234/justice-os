@@ -4,6 +4,8 @@
 
 LINK - https://justice-os-q9mk.onrender.com/
 
+(Hosted on Render Free Tier — initial load may take ~45 seconds while the container wakes up.)
+
 Medical reimbursement claims can be rejected round after round, even after a claimant supplies the requested evidence. Reconstructing which objection appeared, what the claimant sent, and which rule the office cited takes time and can leave gaps in an appeal.
 
 JusticeOS is a local-first workspace for medical reimbursement rejections in India. A stateless chatbot can summarize an individual notice. JusticeOS saves rounds, findings, and supporting documents in SQLite so **Rejection Replay** can show when a ground returns and surface earlier evidence. Deterministic TypeScript guardrails reconcile amounts, check chronology, validate citations, and score readiness. The claimant reviews the findings and decides what to submit.
