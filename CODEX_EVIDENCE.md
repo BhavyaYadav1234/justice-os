@@ -141,5 +141,6 @@ Walkthrough captures show the [landing page](docs/screenshots/landing.png), [cas
 
 ### Codex session and feedback ID
 
-- **Codex session ID or link** — Pending
-- **Codex feedback ID or link** — Pending
+- **Codex session ID or link** — bhavyayadav3987@gmail.com
+- **Codex feedback ID or link** — 
+  Thread ID: 01a23f97-0402-79f1-a534-980bd09696e3
