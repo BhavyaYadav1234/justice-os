@@ -8,6 +8,7 @@ const user = z.object({ id: z.uuid(), email: z.email() });
 export const loginReply = z.object({ user });
 export const sessionReply = z.object({ user: user.nullable(), development: z.boolean() });
 export type SessionUser = z.infer<typeof user>;
+export const sandboxDomain = "@justiceos.local";
 
 const page = z.object({ pageNumber: rowId, text: z.string() });
 const citation = z.object({ documentId: id, pageNumber: rowId, extract: z.string() });
@@ -78,6 +79,7 @@ export const caseReply = z.object({
   analysisMode: analysisMode.optional(), financialComparison: financialComparison.optional(),
   chronology: chronology.optional(), evaluationDate: date.optional(), readiness: readiness.optional(),
 });
+export const demoLoginReply = loginReply.extend({ case: caseReply });
 export const analysisReply = analysisDetails.extend({ case: caseReply });
 export const previewReply = z.object({
   approval: z.string().regex(/^\d{13}\.[a-f0-9]{64}\.[a-f0-9]{64}$/),

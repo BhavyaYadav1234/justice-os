@@ -1,4 +1,4 @@
-import { type CaseList } from "../../server/src/apiContracts";
+import { sandboxDomain, type CaseList } from "../../server/src/apiContracts";
 import { Activity, FileCheck2, History, LoaderCircle, LogOut, Plus, Scale } from "lucide-react";
 import { StrictMode, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
@@ -12,6 +12,7 @@ import "./styles.css";
 interface Session {
   user: SessionUser | null;
   development: boolean;
+  initialCase?: CaseData;
 }
 
 const sessionChangeKey = "justiceos:session-change";
@@ -74,7 +75,7 @@ function App() {
     setSessionError("");
     try {
       await logout();
-      setSession((current) => current && { ...current, user: null });
+      setSession((current) => current && { development: current.development, user: null });
       notifySessionChange();
     } catch {
       setSignOutFailed(true);
@@ -100,19 +101,20 @@ function App() {
     </div> : <p role="status">Checking your session…</p>}
   </main>;
   if (!session.user) return <Login development={session.development}
-    onLogin={(user) => {
+    onLogin={(user, initialCase) => {
       setSessionError("");
-      setSession({ ...session, user });
+      setSession({ ...session, user, initialCase });
       notifySessionChange();
     }} />;
-  return <CaseApp key={session.user.id} email={session.user.email} onLogout={signOut} />;
+  return <CaseApp key={session.user.id} email={session.user.email} initialCase={session.initialCase} onLogout={signOut} />;
 }
 
-function CaseApp({ email, onLogout }: {
+function CaseApp({ email, initialCase, onLogout }: {
   email: string;
+  initialCase?: CaseData;
   onLogout: () => void;
 }) {
-  const [activeCase, setActiveCase] = useState<CaseData | null>(null);
+  const [activeCase, setActiveCase] = useState<CaseData | null>(initialCase ?? null);
   const [deletionStatus, setDeletionStatus] = useState("");
   const [loadingDemo, setLoadingDemo] = useState(false);
   const [error, setError] = useState("");
@@ -182,6 +184,7 @@ function CaseApp({ email, onLogout }: {
             }
           }}><Plus size={18} />New case</a>
           <span className="account-email" title={email}>{email}</span>
+          {email.endsWith(sandboxDomain) && <span className="sandbox-badge">Demo Sandbox</span>}
           <button className="top-action" type="button" onClick={onLogout}>
             <LogOut size={17} />Sign Out
           </button>

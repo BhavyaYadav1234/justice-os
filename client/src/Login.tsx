@@ -1,7 +1,9 @@
 import { ArrowRight, KeyRound, Scale } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
-import { loginReply, readApiReply, sessionReply, type SessionUser } from "../../server/src/apiContracts";
+import {
+  demoLoginReply, loginReply, readApiReply, sessionReply, type CaseData, type SessionUser,
+} from "../../server/src/apiContracts";
 export type { SessionUser } from "../../server/src/apiContracts";
 
 async function authFetch(endpoint: string, body?: object) {
@@ -28,7 +30,7 @@ async function login(endpoint: "register" | "login" | "demo", body: object) {
 
 export function Login({ development, onLogin }: {
   development: boolean;
-  onLogin: (user: SessionUser) => void;
+  onLogin: (user: SessionUser, initialCase?: CaseData) => void;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -79,6 +81,17 @@ export function Login({ development, onLogin }: {
           {busy ? "Please wait…" : creatingAccount ? "Create Account" : "Sign In"}<ArrowRight size={17} />
         </button>
       </form>
+      {!creatingAccount && <div className="auth-demo">
+        <button className="button secondary" disabled={busy} type="button" aria-describedby="demo-hint"
+          onClick={() => void run(async () => {
+            const demo = await readApiReply(await authFetch("demo-login", {}), demoLoginReply,
+              "Could not open the demo sandbox.");
+            onLogin(demo.user, demo.case);
+          })}>
+          <KeyRound size={17} />Try Instant Demo (No Sign-Up Needed)
+        </button>
+        <p id="demo-hint">Opens pre-loaded case JOS-2026-001 in an isolated sandbox</p>
+      </div>}
       <button className="top-action auth-back" type="button" disabled={busy} onClick={() => {
         setCreatingAccount(!creatingAccount);
         setPassword("");

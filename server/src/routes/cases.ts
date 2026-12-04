@@ -81,12 +81,8 @@ export function caseRoutes(db: Database.Database, uploadsDirectory: string, secr
     const row = db.prepare<[string], { user_id: string }>(
       "SELECT user_id FROM cases WHERE id = ?",
     ).get(caseId);
-    if (!row || row.user_id === quarantineUserId) {
+    if (!row || row.user_id === quarantineUserId || row.user_id !== authenticatedUser(request).id) {
       response.sendStatus(404);
-      return;
-    }
-    if (row.user_id !== authenticatedUser(request).id) {
-      response.sendStatus(403);
       return;
     }
     next();

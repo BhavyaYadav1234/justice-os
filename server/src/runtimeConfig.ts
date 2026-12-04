@@ -6,7 +6,7 @@ export function readAuthConfig(env: NodeJS.ProcessEnv, args: readonly string[]) 
     (env.NODE_ENV === undefined && args.includes("--development"));
   const localHttp = env.ALLOW_LOCAL_HTTP === "true";
   const configuredOrigin = env.CLIENT_ORIGIN ?? env.APP_ORIGIN ??
-    (development ? "http://localhost:5173" : localHttp ? "http://localhost:5000" : undefined);
+    (development ? "http://localhost:5173" : env.RENDER_EXTERNAL_URL ?? (localHttp ? "http://localhost:5000" : undefined));
   const url = z.url({ protocol: /^https?$/ }).safeParse(configuredOrigin);
   if (!url.success) throw new Error("Set CLIENT_ORIGIN to a valid public URL.");
   const parsedOrigin = new URL(url.data);

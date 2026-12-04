@@ -5,6 +5,10 @@ import { rateLimit } from "express-rate-limit";
 import { rateLimitStore } from "../db/rateLimitStore.js";
 import { z } from "zod";
 import { HttpError } from "../security/httpError.js";
+import { readCase } from "../db/caseResults.js";
+import { recordCaseAction } from "../db/caseAudit.js";
+import { loadSampleCase } from "../seed/sampleCase.js";
+import { sandboxDomain } from "../apiContracts.js";
 
 const sessionLifetime = 8 * 60 * 60 * 1000;
 const cookieName = "justiceos_session";
@@ -82,11 +86,11 @@ export function createAuth(db: Database.Database, options: AuthOptions) {
     return `${unsigned}.${sign(unsigned).toString("base64url")}`;
   }
 
-  function sendSession(response: Response, user: User, token: string) {
+  function sendSession(response: Response, user: User, token: string, data = {}) {
     response.cookie(cookieName, token, {
       ...cookieOptions, maxAge: sessionLifetime,
     });
-    response.json({ user });
+    response.json({ user, ...data });
   }
 
   function readSession(request: Request) {
@@ -155,7 +159,7 @@ export function createAuth(db: Database.Database, options: AuthOptions) {
 
   router.post("/register", limitAuth, (request, response) => {
     const input = credentialsInput.safeParse(request.body);
-    if (!input.success || input.data.email.endsWith(demoDomain)) {
+    if (!input.success || input.data.email.endsWith(demoDomain) || input.data.email.endsWith(sandboxDomain)) {
       response.status(400).json({ error: "Enter a valid email and a password with 8 to 128 characters." });
       return;
     }
@@ -187,6 +191,21 @@ export function createAuth(db: Database.Database, options: AuthOptions) {
     }
     next();
   };
+
+  const createDemoSession = db.transaction((email: string, passwordHash: string) => {
+    const user = insertUser.get(randomUUID(), email, passwordHash);
+    if (!user) throw new Error("Could not create a demo account.");
+    const sample = loadSampleCase(db, user.id);
+    recordCaseAction(db, sample.id, user.id, "demo_loaded");
+    const demoCase = readCase(db, sample.id, user.id);
+    return { user, token: createSession(user), demoCase };
+  });
+
+  router.post("/demo-login", limitAuth, requireEmptyBody, (_request, response) => {
+    const email = `demo+${randomBytes(16).toString("hex")}${sandboxDomain}`;
+    const { user, token, demoCase } = createDemoSession.immediate(email, hashPassword(randomBytes(32).toString("hex")));
+    sendSession(response, user, token, { case: demoCase });
+  });
 
   router.post("/logout", requireEmptyBody, (request, response) => {
     const session = readSession(request);

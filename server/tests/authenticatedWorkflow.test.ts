@@ -107,12 +107,12 @@ it("signs in, creates a PDF case, computes readiness from API data, replays thre
 
   const uploadedPath = `/api/cases/${created.id}`;
   const { body: otherDemo } = await other.post("/api/cases/load-sample").expect(200);
-  await other.get(created.documents[0].pdfUrl).expect(403);
+  await other.get(created.documents[0].pdfUrl).expect(404);
   await other.get(`/api/cases/${otherDemo.id}/documents/${created.documents[0].id}`)
     .expect(404);
-  await other.get(`${uploadedPath}/audit-log`).expect(403);
+  await other.get(`${uploadedPath}/audit-log`).expect(404);
   await other.delete(uploadedPath).set("Origin", "http://localhost:5174").expect(403);
-  await other.delete(uploadedPath).expect(403);
+  await other.delete(uploadedPath).expect(404);
   const original = await agent.get(created.documents[0].pdfUrl).expect("Content-Type", /application\/pdf/).expect(200);
   expect(original.body).toEqual(pdf);
   const { body: audit } = await agent.get(`${uploadedPath}/audit-log`).expect(200);
@@ -266,7 +266,7 @@ it("analyzes custom PDF uploads offline, stores source coordinates, and replays 
   expect(reloaded).toEqual(updated);
   expect(db.prepare("SELECT COUNT(*) FROM round_results WHERE case_id = ?").pluck().get(data.id)).toBe(2);
   const { agent: other } = await registerAndLogin("not-the-owner@example.test");
-  await other.post(`${path}/rounds`).expect(403);
+  await other.post(`${path}/rounds`).expect(404);
   await other.get("/api/cases").expect(200, { cases: [], nextCursor: null });
   await agent.get("/api/cases").expect(200, {
     cases: [{ id: data.id, category: "Health insurance", institution: "Synthetic insurer", isSynthetic: false }],

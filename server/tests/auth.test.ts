@@ -120,7 +120,7 @@ it("isolates case documents and gives each user an owned synthetic case", async 
   `).run(path).lastInsertRowid;
   const documentUrl = `${base}/cases/private-case/documents/${document}`;
   expect((await fetch(documentUrl)).status).toBe(401);
-  expect((await fetch(documentUrl, { headers: { Cookie: bob.cookie } })).status).toBe(403);
+  expect((await fetch(documentUrl, { headers: { Cookie: bob.cookie } })).status).toBe(404);
   const allowed = await fetch(documentUrl, { headers: { Cookie: alice.cookie } });
   expect(allowed.status).toBe(200);
   expect(await allowed.text()).toContain("Private case contents");
@@ -188,8 +188,8 @@ it("restricts the audit trail and cascades owned case deletion to linked records
   const other = { Cookie: bob.cookie, Origin: origin };
   const url = `${base}/cases/${id}`;
   expect((await fetch(`${url}/audit-log`)).status).toBe(401);
-  expect((await fetch(`${url}/audit-log`, { headers: other })).status).toBe(403);
-  expect((await fetch(url, { method: "DELETE", headers: other })).status).toBe(403);
+  expect((await fetch(`${url}/audit-log`, { headers: other })).status).toBe(404);
+  expect((await fetch(url, { method: "DELETE", headers: other })).status).toBe(404);
 
   const download = await fetch(`${url}/documents/${documentId}`, { headers: owner });
   expect(await download.text()).toBe("fake test document");

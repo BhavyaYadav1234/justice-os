@@ -86,19 +86,19 @@ describe("registered tenant isolation", () => {
 
     for (const endpoint of [path, `${path}/audit-log`, `${path}/export`, file]) {
       await request(app).get(endpoint).expect("Cache-Control", "no-store").expect(401);
-      await b.agent.get(endpoint).set("X-User-Id", a.id).expect(403);
+      await b.agent.get(endpoint).set("X-User-Id", a.id).expect(404);
     }
     await request(app).get(`/api/documents/${doc.id}/file`).set("X-User-Id", a.id).expect(401);
     await b.agent.get(`/api/documents/${doc.id}/file`).expect(404);
     await request(app).get("/uploads/1.pdf").expect(404);
     await request(app).post(`${path}/rounds`).expect(401);
-    await b.agent.post(`${path}/rounds`).field("userId", a.id).attach("documents", pdf, "spoof.pdf").expect(403);
+    await b.agent.post(`${path}/rounds`).field("userId", a.id).attach("documents", pdf, "spoof.pdf").expect(404);
     for (const method of ["analysis-preview", "analysis", "analyze"]) {
       await request(app).post(`${path}/${method}`).expect(401);
-      await b.agent.post(`${path}/${method}`).send({ userId: a.id }).expect(403);
+      await b.agent.post(`${path}/${method}`).send({ userId: a.id }).expect(404);
     }
     await request(app).delete(path).expect(401);
-    await b.agent.delete(path).expect(403);
+    await b.agent.delete(path).expect(404);
 
     const exported = await a.agent.get(`${path}/export`).expect("Cache-Control", "no-store")
       .expect("Content-Disposition", /attachment.*\.json/).expect(200);
@@ -133,7 +133,7 @@ describe("registered tenant isolation", () => {
       .attach("documents", notice("The original invoice is missing."), "new-round.pdf").expect(201);
     expect(updated.rounds).toHaveLength(4);
     const privateFile = updated.documents.at(-1);
-    await b.agent.get(privateFile.pdfUrl).expect(403);
+    await b.agent.get(privateFile.pdfUrl).expect(404);
     await b.agent.get(`${bPath}/documents/${privateFile.id}/file`).expect(404);
     expect((await b.agent.get(bPath).expect(200)).body).toEqual(sampleB);
     expect((await b.agent.get(`${bPath}/audit-log`).expect(200)).body.entries).toEqual([
